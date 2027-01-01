@@ -232,6 +232,9 @@ pub fn routes(route: &mut Router, app_domain: &str, portal_base_domain: &str) {
     route.domain(&portal_pattern).group(|route| {
         route.get("/", portal::home::show);
         route.get("/kategori/{slug}", portal::categories::show);
+        route.get("/dokumen", portal::documents::index);
+        route.get("/dokumen/{token}", portal::documents::download);
+        route.get("/pengumuman", portal::announcements::index);
         route.get("/media/{token}", media::show_portal);
         route
             .post("/lapor", portal::reports::store)

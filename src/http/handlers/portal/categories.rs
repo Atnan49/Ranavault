@@ -3,15 +3,15 @@ use laravel::prelude::*;
 use serde_json::Value;
 
 use super::{
-    escape_html, font_family_css, format_rupiah, load_branding_and_tokens, render_archive_page,
-    resolve_portal_event,
+    escape_html, font_family_css, format_rupiah, load_branding_and_tokens, portal_scheme,
+    render_archive_page, render_portal_nav, resolve_portal_event,
 };
 use crate::actions::events::{EventPhase, contrast_text_for_hex};
-use crate::models::{Category, PriceWave};
+use crate::models::{Category, MediaFile, PriceWave};
 
 pub async fn show(Params((subdomain, slug)): Params<(String, String)>) -> laravel::Result<Response> {
     let (event, phase) = resolve_portal_event(&subdomain).await?;
-    let (_template_slug, organizer_raw, accent, font, _logo_tok, _poster_tok) =
+    let (_template_slug, organizer_raw, accent, font, logo_tok, poster_tok) =
         load_branding_and_tokens(&event).await?;
 
     if phase == EventPhase::Archived {
@@ -121,8 +121,51 @@ pub async fn show(Params((subdomain, slug)): Params<(String, String)>) -> larave
     let on_accent = contrast_text_for_hex(&accent);
     let font_css = font_family_css(&font);
 
+    let mascot_tok = match category.image_media_id {
+        Some(mid) => MediaFile::find(mid)
+            .await?
+            .filter(|m| m.is_public && m.organization_id == event.organization_id)
+            .map(|m| m.public_token),
+        None => None,
+    };
+    let portal_base = laravel::config()
+        .section::<crate::config::Domains>()
+        .portal_base_domain();
+    let scheme = portal_scheme();
+    let cat_slug_esc = escape_html(category.slug.as_deref().unwrap_or(""));
+    let canonical_url = escape_html(&format!(
+        "{scheme}://{}.{}/kategori/{cat_slug_esc}",
+        event.subdomain, portal_base
+    ));
+    let og_image_meta = mascot_tok
+        .as_deref()
+        .or(poster_tok.as_deref())
+        .map(|tok| {
+            let img_url = escape_html(&format!(
+                "{scheme}://{}.{}/media/{tok}",
+                event.subdomain, portal_base
+            ));
+            format!(r#"<meta property="og:image" content="{img_url}">"#)
+        })
+        .unwrap_or_default();
+    let mascot_html = mascot_tok
+        .as_deref()
+        .map(|tok| {
+            let src = escape_html(&format!("/media/{tok}"));
+            format!(r#"<img src="{src}" alt="{cat_name}" class="cat-mascot">"#)
+        })
+        .unwrap_or_default();
+    let logo_html = logo_tok
+        .as_deref()
+        .map(|tok| {
+            let src = escape_html(&format!("/media/{tok}"));
+            format!(r#"<img src="{src}" alt="Logo {title}" class="brand-logo">"#)
+        })
+        .unwrap_or_default();
+    let header_html = render_portal_nav(&organizer, &logo_html, "beranda", "");
+
     let html = format!(
-        r#"<!DOCTYPE html>
+        r##"<!DOCTYPE html>
 <html lang="id">
 <head>
 <meta charset="utf-8">
@@ -131,13 +174,25 @@ pub async fn show(Params((subdomain, slug)): Params<(String, String)>) -> larave
 <meta property="og:title" content="{cat_name} | {title}">
 <meta property="og:description" content="{cat_desc}">
 <meta property="og:type" content="website">
+<meta property="og:url" content="{canonical_url}">
+{og_image_meta}
+<meta name="twitter:card" content="summary_large_image">
 <style>
 :root {{ --accent: {accent}; --on-accent: {on_accent}; --line: #E6E8EB; --muted: #5B6068; --ink: #15171A; }}
 * {{ box-sizing: border-box; }}
 body {{ margin: 0; font-family: {font_css}; background: #F6F7F8; color: var(--ink); line-height: 1.6; }}
-.wrap {{ max-width: 820px; margin: 0 auto; padding: 32px 20px 64px; }}
+.container {{ max-width: 820px; margin: 0 auto; padding: 0 20px; }}
+.portal-header {{ background: #FFFFFF; border-bottom: 1px solid var(--line); }}
+.nav {{ display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 64px; flex-wrap: wrap; padding: 10px 0; }}
+.brand {{ display: flex; align-items: center; gap: 10px; font-weight: 600; font-size: 16px; color: var(--ink); text-decoration: none; }}
+.brand-logo {{ width: 32px; height: 32px; object-fit: cover; border-radius: 6px; border: 1px solid var(--line); }}
+.nav-links {{ display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }}
+.nav-link {{ display: inline-flex; align-items: center; min-height: 44px; padding: 0 12px; border-radius: 8px; text-decoration: none; color: var(--muted); font-size: 14px; font-weight: 500; }}
+.nav-link-active {{ color: var(--accent); background: #EEF2FF; }}
+.wrap {{ max-width: 820px; margin: 0 auto; padding: 24px 20px 64px; }}
 .back {{ display: inline-flex; align-items: center; min-height: 44px; color: var(--accent); text-decoration: none; font-weight: 500; }}
 .card {{ background: #FFFFFF; border: 1px solid var(--line); border-radius: 12px; padding: 24px; margin-top: 16px; }}
+.cat-mascot {{ width: 96px; height: 96px; object-fit: cover; border-radius: 12px; border: 1px solid var(--line); margin-bottom: 12px; }}
 h1 {{ font-size: clamp(26px, 4vw, 38px); line-height: 1.15; margin: 8px 0 12px; }}
 h2 {{ font-size: 20px; margin: 0 0 12px; }}
 .table-wrap {{ overflow-x: auto; }}
@@ -151,9 +206,11 @@ footer {{ margin-top: 32px; font-size: 13px; color: var(--muted); display: flex;
 </style>
 </head>
 <body>
+{header_html}
 <main class="wrap">
 <a href="/" class="back">&larr; Kembali ke {title}</a>
 <section class="card">
+{mascot_html}
 <h1>{cat_name}</h1>
 <p style="color:#5B6068;">{cat_desc}</p>
 <p><strong>Format:</strong> {format_label} | <strong>Sisa kuota:</strong> {remaining} dari {kuota}</p>
@@ -171,7 +228,7 @@ footer {{ margin-top: 32px; font-size: 13px; color: var(--muted); display: flex;
 </footer>
 </main>
 </body>
-</html>"#,
+</html>"##,
         kuota = category.kuota
     );
 

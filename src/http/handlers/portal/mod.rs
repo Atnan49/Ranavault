@@ -1,4 +1,6 @@
+pub mod announcements;
 pub mod categories;
+pub mod documents;
 pub mod home;
 pub mod proofs;
 pub mod registrations;
@@ -72,6 +74,41 @@ pub fn font_family_css(font_pasangan: &str) -> &'static str {
     }
 }
 
+pub async fn load_branding_record(event_id: u64) -> laravel::Result<Option<EventBranding>> {
+    EventBranding::first_where(EventBranding::event_id.eq(event_id)).await
+}
+
+pub fn render_portal_nav(
+    organizer_esc: &str,
+    logo_html: &str,
+    active: &str,
+    cta_html: &str,
+) -> String {
+    let cls = |key: &str| {
+        if active == key {
+            "nav-link nav-link-active"
+        } else {
+            "nav-link"
+        }
+    };
+    format!(
+        r##"<header class="portal-header">
+<div class="container nav">
+<a href="/" class="brand">{logo_html}<span>{organizer_esc}</span></a>
+<nav aria-label="Navigasi portal" class="nav-links">
+<a href="/" class="{home_cls}">Beranda</a>
+<a href="/dokumen" class="{doc_cls}">Dokumen</a>
+<a href="/pengumuman" class="{ann_cls}">Pengumuman</a>
+{cta_html}
+</nav>
+</div>
+</header>"##,
+        home_cls = cls("beranda"),
+        doc_cls = cls("dokumen"),
+        ann_cls = cls("pengumuman"),
+    )
+}
+
 pub async fn load_branding_and_tokens(
     event: &Event,
 ) -> laravel::Result<(String, String, String, String, Option<String>, Option<String>)> {
@@ -107,13 +144,13 @@ pub async fn load_branding_and_tokens(
         if let Some(id) = b.logo_media_id {
             logo_tok = MediaFile::find(id)
                 .await?
-                .filter(|m| m.is_public)
+                .filter(|m| m.is_public && m.organization_id == event.organization_id)
                 .map(|m| m.public_token);
         }
         if let Some(id) = b.poster_media_id {
             poster_tok = MediaFile::find(id)
                 .await?
-                .filter(|m| m.is_public)
+                .filter(|m| m.is_public && m.organization_id == event.organization_id)
                 .map(|m| m.public_token);
         }
     }
