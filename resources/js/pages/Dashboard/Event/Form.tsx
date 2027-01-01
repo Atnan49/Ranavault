@@ -128,6 +128,15 @@ export default function EventForm({ event, formFields, portalBase }: FormProps) 
                                 </label>
                             </div>
 
+                            {Object.keys(form.errors).length > 0 ? (
+                                <div
+                                    role="alert"
+                                    className="sm:col-span-2 rounded-[var(--radius-control)] border border-[#FECDCA] bg-[#FEF3F2] px-4 py-3 text-[13px] text-[#B42318]"
+                                >
+                                    {Object.values(form.errors).join(' ')}
+                                </div>
+                            ) : null}
+
                             <div className="sm:col-span-2 flex justify-end">
                                 <button type="submit" disabled={form.processing} className="rv-btn-primary">
                                     Tambah isian

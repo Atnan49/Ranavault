@@ -1,8 +1,9 @@
-import { Head, Link, router, useForm } from '@inertiajs/react';
+import { Head, Link, router, useForm, usePage } from '@inertiajs/react';
 import { type FormEvent, useState } from 'react';
 import MobilePortalPreview from '../../../components/events/MobilePortalPreview';
 import DashboardLayout from '../../../layouts/DashboardLayout';
 import EventLayout, { type EventPayload } from '../../../layouts/EventLayout';
+import type { SharedProps } from '../../../types';
 
 interface WizardProps {
     step: number;
@@ -21,6 +22,9 @@ const STEPS = [
 ];
 
 export default function EventWizard({ step, isNew, eventData }: WizardProps) {
+    const page = usePage<SharedProps>();
+    const pageErrors = page.props.errors ?? {};
+    const userVerified = Boolean(page.props.auth?.user?.verified ?? true);
     const event = eventData.event;
     const branding = eventData.branding;
     const portalBase = eventData.portalBase;
@@ -137,6 +141,7 @@ export default function EventWizard({ step, isNew, eventData }: WizardProps) {
             {
                 forceFormData: true,
                 preserveScroll: true,
+                preserveState: true,
                 onSuccess: () => setUploadNotice(`Gambar ${slot} berhasil diunggah.`),
                 onError: (errors) =>
                     setUploadError(
@@ -352,6 +357,15 @@ export default function EventWizard({ step, isNew, eventData }: WizardProps) {
                             </div>
                         </div>
 
+                        {Object.keys(basicsForm.errors).length > 0 ? (
+                            <div
+                                role="alert"
+                                className="rounded-[var(--radius-control)] border border-[#FECDCA] bg-[#FEF3F2] px-4 py-3 text-[13px] text-[#B42318]"
+                            >
+                                {Object.values(basicsForm.errors).join(' ')}
+                            </div>
+                        ) : null}
+
                         <div className="flex flex-wrap justify-end gap-3 pt-2">
                             <button
                                 type="submit"
@@ -530,6 +544,15 @@ export default function EventWizard({ step, isNew, eventData }: WizardProps) {
                         ) : null}
                         {uploadError ? (
                             <p className="text-[13px] text-[var(--danger)]">{uploadError}</p>
+                        ) : null}
+
+                        {Object.keys(identityForm.errors).length > 0 ? (
+                            <div
+                                role="alert"
+                                className="rounded-[var(--radius-control)] border border-[#FECDCA] bg-[#FEF3F2] px-4 py-3 text-[13px] text-[#B42318]"
+                            >
+                                {Object.values(identityForm.errors).join(' ')}
+                            </div>
                         ) : null}
 
                         <div className="flex flex-wrap justify-between gap-3 pt-2">
@@ -730,6 +753,15 @@ export default function EventWizard({ step, isNew, eventData }: WizardProps) {
                             ) : null}
                         </div>
 
+                        {Object.keys(paymentForm.errors).length > 0 ? (
+                            <div
+                                role="alert"
+                                className="rounded-[var(--radius-control)] border border-[#FECDCA] bg-[#FEF3F2] px-4 py-3 text-[13px] text-[#B42318]"
+                            >
+                                {Object.values(paymentForm.errors).join(' ')}
+                            </div>
+                        ) : null}
+
                         <div className="flex flex-wrap justify-between gap-3 pt-2">
                             <Link href={`/dashboard/event/${event.id}/buat/5`} className="rv-btn-secondary">
                                 Kembali
@@ -776,6 +808,29 @@ export default function EventWizard({ step, isNew, eventData }: WizardProps) {
                             Tanggal selesai hanya dapat diperpanjang maksimal 30 hari dari tanggal selesai awal. Setelah event selesai dan melewati masa tenggang 30 hari, portal otomatis menjadi arsip baca saja.
                         </div>
 
+                        {!userVerified ? (
+                            <div
+                                role="alert"
+                                className="rounded-[var(--radius-card)] border border-[#F5D08A] bg-[#FFFAEB] p-4 text-[14px] text-[#7A2E0E]"
+                            >
+                                Verifikasi email akun Anda terlebih dahulu sebelum menerbitkan event.
+                            </div>
+                        ) : null}
+
+                        {Object.keys(pageErrors).length > 0 ? (
+                            <div
+                                role="alert"
+                                className="rounded-[var(--radius-card)] border border-[#FECDCA] bg-[#FEF3F2] p-4 text-[14px] text-[#B42318]"
+                            >
+                                <p className="font-medium">Event belum dapat diterbitkan:</p>
+                                <ul className="mt-1 list-disc pl-5">
+                                    {Object.entries(pageErrors).map(([key, msg]) => (
+                                        <li key={key}>{String(msg)}</li>
+                                    ))}
+                                </ul>
+                            </div>
+                        ) : null}
+
                         {event.status === 'terbit' ? (
                             <p className="text-[14px] font-medium text-[var(--success)]">
                                 Event ini sudah diterbitkan.
@@ -788,7 +843,7 @@ export default function EventWizard({ step, isNew, eventData }: WizardProps) {
                                 <button
                                     type="button"
                                     onClick={handlePublish}
-                                    disabled={isReadOnly}
+                                    disabled={isReadOnly || !userVerified}
                                     className="rv-btn-primary"
                                 >
                                     Terbitkan event

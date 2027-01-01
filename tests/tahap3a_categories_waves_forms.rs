@@ -347,12 +347,68 @@ async fn category_delete_guard_archive_form_builder_and_idor(
         .await;
     assert_eq!(arch_sys.status(), 422);
 
-    // Cross-org IDOR returns 404.
+        // Cross-org IDOR returns 404.
     app.delete(&format!("/dashboard/event/{ev_b_id}/kategori/{custom_cat_b_id}"))
         .acting_as(&owner_a)
         .header("host", "ranavault.test")
         .await
         .assert_not_found();
+
+    // Malformed tutup_pada must return 422 instead of silently coercing to None.
+    let bad_ts = app
+        .post(&format!("/dashboard/event/{ev_a_id}/kategori"))
+        .acting_as(&owner_a)
+        .header("host", "ranavault.test")
+        .json(json!({
+            "nama": "Bad Date Cat",
+            "jenis": "perorangan",
+            "anggota_min": 1,
+            "anggota_maks": 1,
+            "harga": 10000,
+            "kuota": 10,
+            "tutup_pada": "bukan-tanggal"
+        }))
+        .await;
+    assert_eq!(bad_ts.status(), 422);
+
+    // Perorangan category normalizes anggota_min/anggota_maks to 1.
+    app.post(&format!("/dashboard/event/{ev_a_id}/kategori"))
+        .acting_as(&owner_a)
+        .header("host", "ranavault.test")
+        .json(json!({
+            "nama": "Solo Norm",
+            "jenis": "perorangan",
+            "anggota_min": 3,
+            "anggota_maks": 5,
+            "harga": 15000,
+            "kuota": 10
+        }))
+        .await
+        .assert_redirect();
+
+    app.scope(async || {
+        let solo = Category::first_where(
+            Category::event_id.eq(ev_a_id) & Category::nama.eq("Solo Norm"),
+        )
+        .await?
+        .expect("solo norm category");
+        assert_eq!(solo.anggota_min, 1);
+        assert_eq!(solo.anggota_maks, 1);
+
+        // reserve_seat rejects Draft event.
+        let draft_reg = reserve_seat(ReserveSeatInput {
+            event_id: ev_a_id,
+            category_id: solo.id,
+            idempotency_key: "draft-reg-1".to_owned(),
+            nama: "Draf".to_owned(),
+            email: "draf@kampus.test".to_owned(),
+            ttl_minutes: 60,
+        })
+        .await;
+        assert!(matches!(draft_reg, Err(ReserveError::RegistrationClosed)));
+        Ok::<_, laravel::Error>(())
+    })
+    .await?;
 
     Ok(())
 }

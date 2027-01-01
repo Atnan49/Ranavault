@@ -174,6 +174,18 @@ pub async fn index(Params(event_id): Params<u64>) -> laravel::Result<Page> {
     ))
 }
 
+fn parse_optional_ts(
+    raw: Option<&str>,
+    field: &'static str,
+) -> Result<Option<Timestamp>, CategoryError> {
+    let Some(s) = raw.map(str::trim).filter(|v| !v.is_empty()) else {
+        return Ok(None);
+    };
+    parse_ts(Some(s)).map(Some).ok_or_else(|| {
+        CategoryError::Validation(field, "Format tanggal dan waktu tidak valid.".to_owned())
+    })
+}
+
 pub async fn store(
     Authenticated(user): Authenticated<User>,
     Params(event_id): Params<u64>,
@@ -182,6 +194,18 @@ pub async fn store(
 ) -> laravel::Result<Response> {
     let active = current_active_org()?;
     let is_inertia = headers.contains_key("x-inertia");
+    let buka_pada = match parse_optional_ts(input.buka_pada.as_deref(), "buka_pada") {
+        Ok(v) => v,
+        Err(err) => return map_cat_err(is_inertia, err),
+    };
+    let tutup_pada = match parse_optional_ts(input.tutup_pada.as_deref(), "tutup_pada") {
+        Ok(v) => v,
+        Err(err) => return map_cat_err(is_inertia, err),
+    };
+    let tenggat_karya = match parse_optional_ts(input.tenggat_karya.as_deref(), "tenggat_karya") {
+        Ok(v) => v,
+        Err(err) => return map_cat_err(is_inertia, err),
+    };
 
     match create_category(
         active.id,
@@ -196,9 +220,9 @@ pub async fn store(
             deskripsi: input.deskripsi,
             harga: input.harga,
             kuota: input.kuota,
-            buka_pada: parse_ts(input.buka_pada.as_deref()),
-            tutup_pada: parse_ts(input.tutup_pada.as_deref()),
-            tenggat_karya: parse_ts(input.tenggat_karya.as_deref()),
+            buka_pada,
+            tutup_pada,
+            tenggat_karya,
             bobot_penilaian: input.bobot_penilaian,
         },
     )
@@ -219,6 +243,18 @@ pub async fn update(
 ) -> laravel::Result<Response> {
     let active = current_active_org()?;
     let is_inertia = headers.contains_key("x-inertia");
+    let buka_pada = match parse_optional_ts(input.buka_pada.as_deref(), "buka_pada") {
+        Ok(v) => v,
+        Err(err) => return map_cat_err(is_inertia, err),
+    };
+    let tutup_pada = match parse_optional_ts(input.tutup_pada.as_deref(), "tutup_pada") {
+        Ok(v) => v,
+        Err(err) => return map_cat_err(is_inertia, err),
+    };
+    let tenggat_karya = match parse_optional_ts(input.tenggat_karya.as_deref(), "tenggat_karya") {
+        Ok(v) => v,
+        Err(err) => return map_cat_err(is_inertia, err),
+    };
 
     match update_category(
         active.id,
@@ -233,9 +269,9 @@ pub async fn update(
             deskripsi: input.deskripsi,
             harga: input.harga,
             kuota: input.kuota,
-            buka_pada: parse_ts(input.buka_pada.as_deref()),
-            tutup_pada: parse_ts(input.tutup_pada.as_deref()),
-            tenggat_karya: parse_ts(input.tenggat_karya.as_deref()),
+            buka_pada,
+            tutup_pada,
+            tenggat_karya,
             bobot_penilaian: input.bobot_penilaian,
         },
     )

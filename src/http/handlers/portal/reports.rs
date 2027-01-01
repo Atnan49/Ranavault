@@ -17,7 +17,12 @@ pub struct EventReportInput {
 }
 
 fn hash_ip(ip: &str) -> String {
-    hex::encode(Sha256::digest(ip.as_bytes()))
+    let salt = std::env::var("APP_KEY").unwrap_or_default();
+    let mut hasher = Sha256::new();
+    hasher.update(salt.as_bytes());
+    hasher.update(b":");
+    hasher.update(ip.as_bytes());
+    hex::encode(hasher.finalize())
 }
 
 pub async fn store(
@@ -61,14 +66,20 @@ pub async fn store(
 
     let kategori = match input.kategori_alasan.trim().to_ascii_lowercase().as_str() {
         "penipuan" => "penipuan",
-        "konten" => "konten",
+        "penyamaran" => "penyamaran",
+        "konten_terlarang" | "konten" => "konten_terlarang",
         _ => "lainnya",
     };
     let alasan = input.alasan.trim().chars().take(1000).collect::<String>();
     let pelapor_email = input
         .pelapor_email
         .map(|s| s.trim().to_ascii_lowercase())
-        .filter(|s| !s.is_empty() && s.contains('@'));
+        .filter(|s| {
+            !s.is_empty()
+                && s.len() <= 255
+                && s.contains('@')
+                && s.split('@').count() == 2
+        });
 
     let eid = event.id as i64;
     let now = laravel::now();

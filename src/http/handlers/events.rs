@@ -333,6 +333,18 @@ pub async fn create_page() -> laravel::Result<Page> {
     ))
 }
 
+fn parse_optional_date(
+    raw: Option<&str>,
+    field: &'static str,
+) -> Result<Option<laravel::time::civil::Date>, EventActionError> {
+    let Some(s) = raw.map(str::trim).filter(|v| !v.is_empty()) else {
+        return Ok(None);
+    };
+    parse_date(s).map(Some).ok_or_else(|| {
+        EventActionError::Validation(field, "Format tanggal tidak valid (gunakan YYYY-MM-DD).".to_owned())
+    })
+}
+
 pub async fn store_draft(
     Authenticated(user): Authenticated<User>,
     headers: HeaderMap,
@@ -340,8 +352,14 @@ pub async fn store_draft(
 ) -> laravel::Result<Response> {
     let active = current_active_org()?;
     let is_inertia = is_inertia_req(&headers);
-    let tanggal_mulai = input.tanggal_mulai.as_deref().and_then(parse_date);
-    let tanggal_selesai = input.tanggal_selesai.as_deref().and_then(parse_date);
+    let tanggal_mulai = match parse_optional_date(input.tanggal_mulai.as_deref(), "tanggal_mulai") {
+        Ok(d) => d,
+        Err(err) => return map_event_err(is_inertia, err),
+    };
+    let tanggal_selesai = match parse_optional_date(input.tanggal_selesai.as_deref(), "tanggal_selesai") {
+        Ok(d) => d,
+        Err(err) => return map_event_err(is_inertia, err),
+    };
 
     match create_draft_event(
         active.id,
@@ -434,8 +452,14 @@ pub async fn update_basics(
 ) -> laravel::Result<Response> {
     let active = current_active_org()?;
     let is_inertia = is_inertia_req(&headers);
-    let tanggal_mulai = input.tanggal_mulai.as_deref().and_then(parse_date);
-    let tanggal_selesai = input.tanggal_selesai.as_deref().and_then(parse_date);
+    let tanggal_mulai = match parse_optional_date(input.tanggal_mulai.as_deref(), "tanggal_mulai") {
+        Ok(d) => d,
+        Err(err) => return map_event_err(is_inertia, err),
+    };
+    let tanggal_selesai = match parse_optional_date(input.tanggal_selesai.as_deref(), "tanggal_selesai") {
+        Ok(d) => d,
+        Err(err) => return map_event_err(is_inertia, err),
+    };
 
     match update_event_basics(
         active.id,
@@ -539,7 +563,11 @@ pub async fn upload_media(
         );
     }
 
-    if let Err(err) = load_org_event(active.id, event_id).await {
+    let event = match load_org_event(active.id, event_id).await {
+        Ok(ev) => ev,
+        Err(err) => return map_event_err(is_inertia, err),
+    };
+    if let Err(err) = crate::actions::events::ensure_editable(&event) {
         return map_event_err(is_inertia, err);
     }
 
@@ -578,6 +606,11 @@ pub async fn upload_media(
     };
 
     if let Err(err) = attach_event_media(active.id, event_id, &slot_norm, saved.id).await {
+        let _ = laravel::storage::delete(&saved.path).await;
+        let mid = saved.id as i64;
+        let _ = laravel::db::query!("DELETE FROM media_files WHERE id = {mid}")
+            .delete()
+            .await;
         return map_event_err(is_inertia, err);
     }
 
@@ -716,7 +749,10 @@ pub async fn update_settings(
 ) -> laravel::Result<Response> {
     let active = current_active_org()?;
     let is_inertia = is_inertia_req(&headers);
-    let tanggal_selesai = input.tanggal_selesai.as_deref().and_then(parse_date);
+    let tanggal_selesai = match parse_optional_date(input.tanggal_selesai.as_deref(), "tanggal_selesai") {
+        Ok(d) => d,
+        Err(err) => return map_event_err(is_inertia, err),
+    };
 
     match update_event_settings(
         active.id,

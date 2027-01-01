@@ -218,10 +218,12 @@ async fn grace_period_blocks_new_registration_but_allows_proof_and_archive_locks
     })
     .await?;
 
-    // Grace period portal still visible with "Pendaftaran ditutup".
+    // Grace period portal still visible with "Pendaftaran ditutup" and hides active wave labels.
     let grace_home = app.get("/").header("host", "tenggang3a.ranavault.test").await;
     grace_home.assert_ok();
     grace_home.assert_see("Pendaftaran ditutup");
+    assert!(!grace_home.text().contains("Aktif:"));
+    assert!(!grace_home.text().contains("Sisa "));
 
     // New registration blocked with 409.
     let reg_res = app
@@ -287,13 +289,14 @@ async fn report_endpoint_hashes_ip_and_rate_limits_sixth_request(
         })
         .await?;
 
-    for i in 1..=5 {
+    let reasons = ["penipuan", "penyamaran", "konten_terlarang", "lainnya", "penipuan"];
+    for (i, reason) in reasons.iter().enumerate() {
         let res = app
             .post("/lapor")
             .header("host", "lapor3a.ranavault.test")
             .json(json!({
-                "kategori_alasan": "penipuan",
-                "alasan": format!("Laporan uji ke-{i}"),
+                "kategori_alasan": reason,
+                "alasan": format!("Laporan uji ke-{}", i + 1),
                 "pelapor_email": "pelapor@kampus.test"
             }))
             .await;

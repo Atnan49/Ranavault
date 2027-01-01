@@ -161,12 +161,17 @@ pub async fn create_category(
 
     let nama = input.nama.trim().to_owned();
     let jenis = input.jenis.trim().to_ascii_lowercase();
+    let (anggota_min, anggota_maks) = if jenis == "perorangan" {
+        (1, 1)
+    } else {
+        (input.anggota_min, input.anggota_maks)
+    };
     validate_category_fields(
         &event,
         &nama,
         &jenis,
-        input.anggota_min,
-        input.anggota_maks,
+        anggota_min,
+        anggota_maks,
         input.harga,
         input.kuota,
         input.buka_pada,
@@ -197,8 +202,8 @@ pub async fn create_category(
         .map(|v| serde_json::to_string(v).unwrap_or_else(|_| "[]".to_owned()));
     let now = laravel::now();
     let eid = event_id as i64;
-    let min_a = input.anggota_min;
-    let max_a = input.anggota_maks;
+    let min_a = anggota_min;
+    let max_a = anggota_maks;
     let harga = input.harga;
     let kuota = input.kuota;
     let buka = input.buka_pada;
@@ -257,24 +262,23 @@ pub async fn update_category(
 
     let nama = input.nama.trim().to_owned();
     let jenis = input.jenis.trim().to_ascii_lowercase();
+    let _ = cat;
+    let (anggota_min, anggota_maks) = if jenis == "perorangan" {
+        (1, 1)
+    } else {
+        (input.anggota_min, input.anggota_maks)
+    };
     validate_category_fields(
         &event,
         &nama,
         &jenis,
-        input.anggota_min,
-        input.anggota_maks,
+        anggota_min,
+        anggota_maks,
         input.harga,
         input.kuota,
         input.buka_pada,
         input.tutup_pada,
     )?;
-
-    if input.kuota < cat.terisi {
-        return Err(CategoryError::Validation(
-            "kuota",
-            format!("Kuota tidak boleh kurang dari jumlah terisi saat ini ({}).", cat.terisi),
-        ));
-    }
 
     let deskripsi = input
         .deskripsi
@@ -287,15 +291,33 @@ pub async fn update_category(
     let now = laravel::now();
     let cid = category_id as i64;
     let eid = event_id as i64;
-    let min_a = input.anggota_min;
-    let max_a = input.anggota_maks;
+    let min_a = anggota_min;
+    let max_a = anggota_maks;
     let harga = input.harga;
     let kuota = input.kuota;
     let buka = input.buka_pada;
     let tutup = input.tutup_pada;
     let tenggat = input.tenggat_karya;
 
-    db::transaction(async |tx| {
+    // Lock the category row before checking kuota < terisi to prevent TOCTOU overbooking.
+    let tx_outcome = db::transaction(async |tx| {
+        let locked = db::query!(
+            tx,
+            "SELECT terisi FROM categories WHERE id = {cid} AND event_id = {eid} FOR UPDATE"
+        )
+        .select_one()
+        .await?;
+        let Some(row) = locked else {
+            return Ok(Err(CategoryError::NotFound));
+        };
+        let terisi: i32 = row.try_get("terisi")?;
+        if kuota < terisi {
+            return Ok(Err(CategoryError::Validation(
+                "kuota",
+                format!("Kuota tidak boleh kurang dari jumlah terisi saat ini ({terisi})."),
+            )));
+        }
+
         db::query!(
             tx,
             "UPDATE categories SET nama = {nama}, jenis = {jenis}, anggota_min = {min_a}, anggota_maks = {max_a}, deskripsi = {deskripsi}, harga = {harga}, kuota = {kuota}, buka_pada = {buka}, tutup_pada = {tutup}, tenggat_karya = {tenggat}, bobot_penilaian = {bobot_str}::jsonb, updated_at = {now} WHERE id = {cid} AND event_id = {eid}"
@@ -313,10 +335,14 @@ pub async fn update_category(
             &format!("Kategori \"{nama}\" diperbarui"),
             json!({ "event_id": event_id }),
         )
-        .await
+        .await?;
+
+        Ok::<Result<(), CategoryError>, laravel::Error>(Ok(()))
     })
     .await
     .map_err(|e| CategoryError::Database(e.to_string()))?;
+
+    tx_outcome?;
 
     Category::find(category_id)
         .await
@@ -392,24 +418,34 @@ pub async fn delete_category(
 
     let cid = category_id as i64;
     let eid = event_id as i64;
-    let reg_row = db::query!(
-        "SELECT COUNT(*) AS cnt FROM registrations WHERE category_id = {cid}"
-    )
-    .select_one()
-    .await
-    .map_err(|e| CategoryError::Database(e.to_string()))?
-    .ok_or_else(|| CategoryError::Database("count registrations failed".to_owned()))?;
-    let reg_cnt: i64 = reg_row
-        .try_get("cnt")
-        .map_err(|e| CategoryError::Database(e.to_string()))?;
-    if reg_cnt > 0 {
-        return Err(CategoryError::Conflict(
-            "Kategori tidak dapat dihapus permanen karena sudah memiliki riwayat pendaftaran. Gunakan arsipkan.".to_owned(),
-        ));
-    }
-
     let cat_nama = cat.nama;
-    db::transaction(async |tx| {
+
+    // Lock the category row inside the transaction to prevent TOCTOU ON DELETE CASCADE data loss.
+    let tx_outcome = db::transaction(async |tx| {
+        let locked = db::query!(
+            tx,
+            "SELECT id FROM categories WHERE id = {cid} AND event_id = {eid} FOR UPDATE"
+        )
+        .select_one()
+        .await?;
+        if locked.is_none() {
+            return Ok(Err(CategoryError::NotFound));
+        }
+
+        let reg_row = db::query!(
+            tx,
+            "SELECT COUNT(*) AS cnt FROM registrations WHERE category_id = {cid}"
+        )
+        .select_one()
+        .await?
+        .ok_or_else(|| laravel::Error::msg("count registrations failed"))?;
+        let reg_cnt: i64 = reg_row.try_get("cnt")?;
+        if reg_cnt > 0 {
+            return Ok(Err(CategoryError::Conflict(
+                "Kategori tidak dapat dihapus permanen karena sudah memiliki riwayat pendaftaran. Gunakan arsipkan.".to_owned(),
+            )));
+        }
+
         db::query!(
             tx,
             "DELETE FROM categories WHERE id = {cid} AND event_id = {eid}"
@@ -427,10 +463,14 @@ pub async fn delete_category(
             &format!("Kategori \"{cat_nama}\" dihapus"),
             json!({ "event_id": event_id }),
         )
-        .await
+        .await?;
+
+        Ok::<Result<(), CategoryError>, laravel::Error>(Ok(()))
     })
     .await
     .map_err(|e| CategoryError::Database(e.to_string()))?;
+
+    tx_outcome?;
 
     Ok(())
 }
@@ -471,38 +511,54 @@ pub async fn create_price_wave(
         ));
     }
 
-    let existing = PriceWave::query()
-        .filter(PriceWave::category_id.eq(category_id))
-        .get()
-        .await
-        .map_err(|e| CategoryError::Database(e.to_string()))?;
-    for w in &existing {
-        if input.mulai_pada <= w.berakhir_pada && input.berakhir_pada >= w.mulai_pada {
-            return Err(CategoryError::Validation(
-                "mulai_pada",
-                format!("Jadwal gelombang bertumpang tindih dengan \"{}\".", w.nama),
-            ));
-        }
-    }
-
     let cid = category_id as i64;
+    let eid = event_id as i64;
     let harga = input.harga;
     let mulai = input.mulai_pada;
     let berakhir = input.berakhir_pada;
     let now = laravel::now();
 
-    let row = db::query!(
-        "INSERT INTO price_waves (category_id, nama, harga, mulai_pada, berakhir_pada, created_at, updated_at) VALUES ({cid}, {nama}, {harga}, {mulai}, {berakhir}, {now}, {now}) RETURNING id"
-    )
-    .select_one()
-    .await
-    .map_err(|e| CategoryError::Database(e.to_string()))?
-    .ok_or_else(|| CategoryError::Database("price wave insert returned no id".to_owned()))?;
-    let wid: i64 = row
-        .try_get("id")
-        .map_err(|e| CategoryError::Database(e.to_string()))?;
+    let tx_outcome = db::transaction(async |tx| {
+        let locked = db::query!(
+            tx,
+            "SELECT id FROM categories WHERE id = {cid} AND event_id = {eid} FOR UPDATE"
+        )
+        .select_one()
+        .await?;
+        if locked.is_none() {
+            return Ok(Err(CategoryError::NotFound));
+        }
 
-    PriceWave::find(wid as u64)
+        let overlap = db::query!(
+            tx,
+            "SELECT nama FROM price_waves WHERE category_id = {cid} AND mulai_pada <= {berakhir} AND berakhir_pada >= {mulai} LIMIT 1"
+        )
+        .select_one()
+        .await?;
+        if let Some(row) = overlap {
+            let other: String = row.try_get("nama")?;
+            return Ok(Err(CategoryError::Validation(
+                "mulai_pada",
+                format!("Jadwal gelombang bertumpang tindih dengan \"{other}\"."),
+            )));
+        }
+
+        let row = db::query!(
+            tx,
+            "INSERT INTO price_waves (category_id, nama, harga, mulai_pada, berakhir_pada, created_at, updated_at) VALUES ({cid}, {nama}, {harga}, {mulai}, {berakhir}, {now}, {now}) RETURNING id"
+        )
+        .select_one()
+        .await?
+        .ok_or_else(|| laravel::Error::msg("price wave insert returned no id"))?;
+        let wid: i64 = row.try_get("id")?;
+        Ok::<Result<u64, CategoryError>, laravel::Error>(Ok(wid as u64))
+    })
+    .await
+    .map_err(|e| CategoryError::Database(e.to_string()))?;
+
+    let wid = tx_outcome?;
+
+    PriceWave::find(wid)
         .await
         .map_err(|e| CategoryError::Database(e.to_string()))?
         .ok_or(CategoryError::NotFound)
@@ -552,33 +608,51 @@ pub async fn update_price_wave(
         ));
     }
 
-    let existing = PriceWave::query()
-        .filter(PriceWave::category_id.eq(category_id) & PriceWave::id.ne(wave_id))
-        .get()
-        .await
-        .map_err(|e| CategoryError::Database(e.to_string()))?;
-    for w in &existing {
-        if input.mulai_pada <= w.berakhir_pada && input.berakhir_pada >= w.mulai_pada {
-            return Err(CategoryError::Validation(
-                "mulai_pada",
-                format!("Jadwal gelombang bertumpang tindih dengan \"{}\".", w.nama),
-            ));
-        }
-    }
-
     let wid = wave_id as i64;
     let cid = category_id as i64;
+    let eid = event_id as i64;
     let harga = input.harga;
     let mulai = input.mulai_pada;
     let berakhir = input.berakhir_pada;
     let now = laravel::now();
 
-    db::query!(
-        "UPDATE price_waves SET nama = {nama}, harga = {harga}, mulai_pada = {mulai}, berakhir_pada = {berakhir}, updated_at = {now} WHERE id = {wid} AND category_id = {cid}"
-    )
-    .update()
+    let tx_outcome = db::transaction(async |tx| {
+        let locked = db::query!(
+            tx,
+            "SELECT id FROM categories WHERE id = {cid} AND event_id = {eid} FOR UPDATE"
+        )
+        .select_one()
+        .await?;
+        if locked.is_none() {
+            return Ok(Err(CategoryError::NotFound));
+        }
+
+        let overlap = db::query!(
+            tx,
+            "SELECT nama FROM price_waves WHERE category_id = {cid} AND id <> {wid} AND mulai_pada <= {berakhir} AND berakhir_pada >= {mulai} LIMIT 1"
+        )
+        .select_one()
+        .await?;
+        if let Some(row) = overlap {
+            let other: String = row.try_get("nama")?;
+            return Ok(Err(CategoryError::Validation(
+                "mulai_pada",
+                format!("Jadwal gelombang bertumpang tindih dengan \"{other}\"."),
+            )));
+        }
+
+        db::query!(
+            tx,
+            "UPDATE price_waves SET nama = {nama}, harga = {harga}, mulai_pada = {mulai}, berakhir_pada = {berakhir}, updated_at = {now} WHERE id = {wid} AND category_id = {cid}"
+        )
+        .update()
+        .await?;
+        Ok::<Result<(), CategoryError>, laravel::Error>(Ok(()))
+    })
     .await
     .map_err(|e| CategoryError::Database(e.to_string()))?;
+
+    tx_outcome?;
 
     PriceWave::find(wave_id)
         .await

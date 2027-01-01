@@ -74,7 +74,10 @@ pub async fn reserve_seat(input: ReserveSeatInput) -> Result<ReserveResult, Rese
         };
         if matches!(
             compute_event_phase(&event, now_ts),
-            EventPhase::GraceReadOnly | EventPhase::Archived | EventPhase::Blocked
+            EventPhase::Draft
+                | EventPhase::GraceReadOnly
+                | EventPhase::Archived
+                | EventPhase::Blocked
         ) {
             return Ok(TxOutcome::RegistrationClosed);
         }

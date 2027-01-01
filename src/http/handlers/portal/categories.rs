@@ -86,8 +86,15 @@ pub async fn show(Params((subdomain, slug)): Params<(String, String)>) -> larave
         .unwrap_or_default();
 
     let remaining = (category.kuota - category.terisi).max(0);
-    let notice = if phase == EventPhase::GraceReadOnly {
+    let before_open = category.buka_pada.is_some_and(|t| now_ts < t);
+    let after_close = category.tutup_pada.is_some_and(|t| now_ts > t);
+    let no_active_wave = !waves.is_empty()
+        && crate::actions::categories::resolve_active_wave(&waves, now_ts).is_none();
+
+    let notice = if phase == EventPhase::GraceReadOnly || after_close || no_active_wave {
         "Pendaftaran ditutup."
+    } else if before_open {
+        "Pendaftaran segera dibuka."
     } else if remaining == 0 {
         "Kuota penuh."
     } else {

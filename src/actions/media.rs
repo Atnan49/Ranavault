@@ -106,6 +106,7 @@ pub async fn find_portal_public_media(
          INNER JOIN events e ON e.id = eb.event_id
          WHERE mf.public_token = {tok}
            AND mf.is_public = TRUE
+           AND mf.organization_id = e.organization_id
            AND e.subdomain = {normalized_sub}
            AND e.status IN ('terbit', 'selesai')
          LIMIT 1"

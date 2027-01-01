@@ -439,6 +439,19 @@ async fn rbac_idor_publish_validation_and_post_publish_locks(
         .await
         .assert_redirect();
 
+    // Malformed tanggal_selesai returns 422 instead of silently keeping old date.
+    let bad_date = app
+        .put(&format!("/dashboard/event/{event_a_id}/buat/1"))
+        .acting_as(&owner_a)
+        .header("host", "ranavault.test")
+        .json(json!({
+            "judul": "Event A",
+            "jenis": "lomba",
+            "tanggal_selesai": "2027-99-99"
+        }))
+        .await;
+    assert_eq!(bad_date.status(), 422);
+
     // Archive event, then verify edits are rejected.
     app.post(&format!("/dashboard/event/{event_a_id}/arsipkan"))
         .acting_as(&owner_a)

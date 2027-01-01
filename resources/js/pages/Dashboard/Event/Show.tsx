@@ -278,6 +278,15 @@ export default function EventShow({ eventData, canManageEvents }: ShowProps) {
                             </div>
                         </fieldset>
 
+                        {Object.keys(form.errors).length > 0 ? (
+                            <div
+                                role="alert"
+                                className="rounded-[var(--radius-control)] border border-[#FECDCA] bg-[#FEF3F2] px-4 py-3 text-[13px] text-[#B42318]"
+                            >
+                                {Object.values(form.errors).join(' ')}
+                            </div>
+                        ) : null}
+
                         {!isReadOnly ? (
                             <div className="flex justify-end">
                                 <button type="submit" disabled={form.processing} className="rv-btn-primary">

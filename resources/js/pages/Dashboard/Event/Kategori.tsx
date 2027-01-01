@@ -119,6 +119,7 @@ export default function EventKategori({ event, categories, portalBase }: Kategor
                                         type="number"
                                         min={1}
                                         max={20}
+                                        disabled={catForm.data.jenis === 'perorangan'}
                                         value={catForm.data.anggota_min}
                                         onChange={(e) => catForm.setData('anggota_min', Number(e.target.value))}
                                         className="rv-input"
@@ -131,6 +132,7 @@ export default function EventKategori({ event, categories, portalBase }: Kategor
                                         type="number"
                                         min={1}
                                         max={20}
+                                        disabled={catForm.data.jenis === 'perorangan'}
                                         value={catForm.data.anggota_maks}
                                         onChange={(e) => catForm.setData('anggota_maks', Number(e.target.value))}
                                         className="rv-input"
@@ -173,6 +175,15 @@ export default function EventKategori({ event, categories, portalBase }: Kategor
                                     className="rv-input"
                                 />
                             </div>
+
+                            {Object.keys(catForm.errors).length > 0 ? (
+                                <div
+                                    role="alert"
+                                    className="sm:col-span-2 rounded-[var(--radius-control)] border border-[#FECDCA] bg-[#FEF3F2] px-4 py-3 text-[13px] text-[#B42318]"
+                                >
+                                    {Object.values(catForm.errors).join(' ')}
+                                </div>
+                            ) : null}
 
                             <div className="sm:col-span-2 flex justify-end">
                                 <button type="submit" disabled={catForm.processing} className="rv-btn-primary">
@@ -244,8 +255,8 @@ export default function EventKategori({ event, categories, portalBase }: Kategor
                                                 <tr className="text-[var(--ink-muted)]">
                                                     <th className="py-1.5 font-medium">Gelombang</th>
                                                     <th className="py-1.5 font-medium">Harga</th>
-                                                    <th className="py-1.5 font-medium">Mulai</th>
-                                                    <th className="py-1.5 font-medium">Berakhir</th>
+                                                    <th className="py-1.5 font-medium">Mulai (UTC)</th>
+                                                    <th className="py-1.5 font-medium">Berakhir (UTC)</th>
                                                     <th className="py-1.5 font-medium">Aksi</th>
                                                 </tr>
                                             </thead>
@@ -333,10 +344,13 @@ export default function EventKategori({ event, categories, portalBase }: Kategor
                                                 className="rv-input"
                                             />
                                         </div>
-                                        {waveForm.errors.mulai_pada ? (
-                                            <p className="sm:col-span-2 text-[13px] text-[var(--danger)]">
-                                                {waveForm.errors.mulai_pada}
-                                            </p>
+                                        {Object.keys(waveForm.errors).length > 0 ? (
+                                            <div
+                                                role="alert"
+                                                className="sm:col-span-2 rounded-[var(--radius-control)] border border-[#FECDCA] bg-[#FEF3F2] px-4 py-3 text-[13px] text-[#B42318]"
+                                            >
+                                                {Object.values(waveForm.errors).join(' ')}
+                                            </div>
                                         ) : null}
                                         <div className="sm:col-span-2 flex justify-end gap-2">
                                             <button

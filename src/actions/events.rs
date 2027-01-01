@@ -185,7 +185,13 @@ pub async fn create_draft_event(
         .as_deref()
         .map(|s| s.trim().to_ascii_lowercase())
         .filter(|s| !s.is_empty())
-        .unwrap_or_else(|| "tanpa_akun".to_owned());
+        .unwrap_or_else(|| {
+            if jenis == "lomba" {
+                "dengan_akun".to_owned()
+            } else {
+                "tanpa_akun".to_owned()
+            }
+        });
     if !is_valid_mode_akses(&mode_akses) {
         return Err(EventActionError::Validation(
             "mode_akses_peserta",
@@ -435,19 +441,24 @@ pub async fn update_event_identity(
     let event = load_org_event(org_id, event_id).await?;
     ensure_editable(&event)?;
 
-    let normalized_sub = match validate_subdomain(&input.subdomain) {
-        Ok(s) => s,
-        Err(SubdomainError::InvalidFormat) => {
-            return Err(EventActionError::Validation(
-                "subdomain",
-                "Subdomain hanya boleh huruf kecil, angka, dan tanda hubung (3 hingga 40 karakter).".to_owned(),
-            ));
-        }
-        Err(SubdomainError::Reserved) => {
-            return Err(EventActionError::Validation(
-                "subdomain",
-                "Subdomain ini dilindungi sistem dan tidak dapat dipakai.".to_owned(),
-            ));
+    let raw_sub = input.subdomain.trim().to_ascii_lowercase();
+    let normalized_sub = if event.status == "terbit" && raw_sub == event.subdomain {
+        event.subdomain.clone()
+    } else {
+        match validate_subdomain(&raw_sub) {
+            Ok(s) => s,
+            Err(SubdomainError::InvalidFormat) => {
+                return Err(EventActionError::Validation(
+                    "subdomain",
+                    "Subdomain hanya boleh huruf kecil, angka, dan tanda hubung (3 hingga 40 karakter).".to_owned(),
+                ));
+            }
+            Err(SubdomainError::Reserved) => {
+                return Err(EventActionError::Validation(
+                    "subdomain",
+                    "Subdomain ini dilindungi sistem dan tidak dapat dipakai.".to_owned(),
+                ));
+            }
         }
     };
 
@@ -827,28 +838,39 @@ pub async fn publish_event(
     }
 
     let now = laravel::now();
-    db::transaction(async |tx| {
-        db::query!(
+    let updated_rows = db::transaction(async |tx| {
+        let affected = db::query!(
             tx,
             "UPDATE events SET status = 'terbit', original_end_date = {end}, published_at = {now}, updated_at = {now} WHERE id = {eid} AND organization_id = {oid} AND status = 'draf'"
         )
         .update()
         .await?;
 
-        record_activity_tx(
-            tx,
-            Some(org_id),
-            Some(actor_user_id),
-            "event.published",
-            "event",
-            Some(event_id),
-            &format!("Event \"{}\" diterbitkan ke subdomain {}", event.judul, event.subdomain),
-            json!({ "subdomain": event.subdomain, "original_end_date": end.to_string() }),
-        )
-        .await
+        if affected == 1 {
+            record_activity_tx(
+                tx,
+                Some(org_id),
+                Some(actor_user_id),
+                "event.published",
+                "event",
+                Some(event_id),
+                &format!("Event \"{}\" diterbitkan ke subdomain {}", event.judul, event.subdomain),
+                json!({ "subdomain": event.subdomain, "original_end_date": end.to_string() }),
+            )
+            .await?;
+        }
+
+        Ok::<u64, laravel::Error>(affected)
     })
     .await
     .map_err(|e| EventActionError::Database(e.to_string()))?;
+
+    if updated_rows == 0 {
+        return Err(EventActionError::Validation(
+            "status",
+            "Hanya event berstatus draf yang dapat diterbitkan.".to_owned(),
+        ));
+    }
 
     load_org_event(org_id, event_id).await
 }
@@ -912,23 +934,40 @@ pub async fn delete_draft_event(
     }
     let eid = event_id as i64;
     let oid = org_id as i64;
-    let reg_row = db::query!(
-        "SELECT COUNT(*) AS cnt FROM registrations WHERE event_id = {eid}"
-    )
-    .select_one()
-    .await
-    .map_err(|e| EventActionError::Database(e.to_string()))?
-    .ok_or_else(|| EventActionError::Database("registration count failed".to_owned()))?;
-    let reg_count: i64 = reg_row
-        .try_get("cnt")
-        .map_err(|e| EventActionError::Database(e.to_string()))?;
-    if reg_count > 0 {
-        return Err(EventActionError::Conflict(
-            "Event tidak dapat dihapus karena sudah memiliki data pendaftaran.".to_owned(),
-        ));
-    }
+    let judul = event.judul;
 
-    db::transaction(async |tx| {
+    // Lock the event row inside the transaction to prevent TOCTOU race with concurrent registrations.
+    let tx_outcome = db::transaction(async |tx| {
+        let locked = db::query!(
+            tx,
+            "SELECT status FROM events WHERE id = {eid} AND organization_id = {oid} FOR UPDATE"
+        )
+        .select_one()
+        .await?;
+        let Some(row) = locked else {
+            return Ok(Err(EventActionError::NotFound));
+        };
+        let status: String = row.try_get("status")?;
+        if status != "draf" {
+            return Ok(Err(EventActionError::Conflict(
+                "Hanya event berstatus draf yang dapat dihapus.".to_owned(),
+            )));
+        }
+
+        let reg_row = db::query!(
+            tx,
+            "SELECT COUNT(*) AS cnt FROM registrations WHERE event_id = {eid}"
+        )
+        .select_one()
+        .await?
+        .ok_or_else(|| laravel::Error::msg("registration count failed"))?;
+        let reg_count: i64 = reg_row.try_get("cnt")?;
+        if reg_count > 0 {
+            return Ok(Err(EventActionError::Conflict(
+                "Event tidak dapat dihapus karena sudah memiliki data pendaftaran.".to_owned(),
+            )));
+        }
+
         db::query!(
             tx,
             "DELETE FROM events WHERE id = {eid} AND organization_id = {oid} AND status = 'draf'"
@@ -943,13 +982,17 @@ pub async fn delete_draft_event(
             "event.deleted",
             "event",
             Some(event_id),
-            &format!("Draf event \"{}\" dihapus", event.judul),
+            &format!("Draf event \"{judul}\" dihapus"),
             json!({}),
         )
-        .await
+        .await?;
+
+        Ok::<Result<(), EventActionError>, laravel::Error>(Ok(()))
     })
     .await
     .map_err(|e| EventActionError::Database(e.to_string()))?;
+
+    tx_outcome?;
 
     Ok(())
 }
@@ -963,9 +1006,11 @@ pub async fn attach_event_media(
     let event = load_org_event(org_id, event_id).await?;
     ensure_editable(&event)?;
 
+    let expect_public = slot != "qris";
     let owns_media = crate::models::MediaFile::first_where(
         crate::models::MediaFile::id.eq(media_id)
-            & crate::models::MediaFile::organization_id.eq(org_id),
+            & crate::models::MediaFile::organization_id.eq(org_id)
+            & crate::models::MediaFile::is_public.eq(expect_public),
     )
     .await
     .map_err(|e| EventActionError::Database(e.to_string()))?

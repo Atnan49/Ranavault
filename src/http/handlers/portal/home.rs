@@ -72,19 +72,22 @@ pub async fn show(Params(subdomain): Params<String>) -> laravel::Result<Response
             .get()
             .await?;
 
-        let (price_label, wave_note) = if waves.is_empty() {
+        let (price_label, wave_note) = if phase == EventPhase::GraceReadOnly {
+            ("Ditutup".to_owned(), "Pendaftaran ditutup".to_owned())
+        } else if waves.is_empty() {
             (format_rupiah(cat.harga), "Harga reguler".to_owned())
         } else if let Some(active) = resolve_active_wave(&waves, now_ts) {
             (format_rupiah(active.harga), format!("Aktif: {}", escape_html(&active.nama)))
         } else {
-            let fallback_price = format_rupiah(cat.harga);
-            (fallback_price, "Gelombang ditutup".to_owned())
+            ("Ditutup".to_owned(), "Gelombang ditutup".to_owned())
         };
 
         let remaining = (cat.kuota - cat.terisi).max(0);
         let cat_name = escape_html(&cat.nama);
         let cat_slug = escape_html(cat.slug.as_deref().unwrap_or(""));
-        let quota_label = if remaining == 0 {
+        let quota_label = if phase == EventPhase::GraceReadOnly {
+            "Pendaftaran ditutup".to_owned()
+        } else if remaining == 0 {
             "Kuota penuh".to_owned()
         } else {
             format!("Sisa {remaining} dari {} kuota", cat.kuota)
@@ -343,7 +346,7 @@ header {{ background: #FFFFFF; border-bottom: 1px solid var(--line); }}
 .faq-item {{ background: #FFFFFF; border: 1px solid var(--line); border-radius: 10px; padding: 12px 16px; margin-bottom: 10px; }}
 .faq-item summary {{ cursor: pointer; font-weight: 500; min-height: 44px; display: flex; align-items: center; }}
 .faq-item p {{ margin: 6px 0 4px; color: var(--muted); }}
-.contact-list {{ list-style: none; padding: 0; margin: 0; background: #FFFFFF; border: 1px solid var(--line); border-radius: 12px; padding: 18px 20px; display: grid; gap: 8px; }}
+.contact-list {{ list-style: none; margin: 0; background: #FFFFFF; border: 1px solid var(--line); border-radius: 12px; padding: 18px 20px; display: grid; gap: 8px; }}
 footer {{ margin-top: 64px; border-top: 1px solid var(--line); background: #FFFFFF; padding: 28px 0; }}
 .footer-row {{ display: flex; justify-content: space-between; gap: 16px; flex-wrap: wrap; align-items: center; font-size: 14px; color: var(--muted); }}
 .report-box {{ margin-top: 20px; padding-top: 16px; border-top: 1px solid var(--line); }}
@@ -388,7 +391,8 @@ button {{ min-height: 44px; padding: 10px 18px; border-radius: 8px; border: 1px 
 <label for="rep-cat">Kategori laporan</label>
 <select id="rep-cat" name="kategori_alasan" required>
 <option value="penipuan">Dugaan penipuan</option>
-<option value="konten">Konten tidak pantas</option>
+<option value="penyamaran">Penyamaran identitas</option>
+<option value="konten_terlarang">Konten terlarang</option>
 <option value="lainnya">Lainnya</option>
 </select>
 <label for="rep-reason">Penjelasan</label>

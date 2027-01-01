@@ -164,7 +164,8 @@ footer {{ margin-top: 24px; font-size: 13px; color: #5B6068; display: flex; just
 <label for="rep-cat">Kategori laporan</label>
 <select id="rep-cat" name="kategori_alasan" required>
 <option value="penipuan">Dugaan penipuan</option>
-<option value="konten">Konten tidak pantas</option>
+<option value="penyamaran">Penyamaran identitas</option>
+<option value="konten_terlarang">Konten terlarang</option>
 <option value="lainnya">Lainnya</option>
 </select>
 <label for="rep-reason">Penjelasan</label>
