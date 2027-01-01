@@ -208,8 +208,8 @@ pub async fn update_brand_kit(
     }
 
     let font = input.font_pasangan.trim().to_ascii_lowercase();
-    if !matches!(font.as_str(), "inter" | "geist") {
-        invalid!(font_pasangan => "Pilihan font yang didukung: inter atau geist.");
+    if !matches!(font.as_str(), "inter" | "geist" | "instrument_serif") {
+        invalid!(font_pasangan => "Pilihan font yang didukung: inter, geist, atau instrument_serif.");
     }
 
     let penyelenggara = input

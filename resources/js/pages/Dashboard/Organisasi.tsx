@@ -216,6 +216,7 @@ function BrandKitForm({ brandKit }: { brandKit: OrganisasiProps['brandKit'] }) {
                     >
                         <option value="inter">Inter</option>
                         <option value="geist">Geist</option>
+                        <option value="instrument_serif">Instrument Serif</option>
                     </select>
                     {brandForm.errors.font_pasangan ? (
                         <p className="mt-1.5 text-[13px] text-[var(--danger)]">

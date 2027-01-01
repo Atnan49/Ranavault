@@ -129,6 +129,16 @@ pub async fn require_owner(request: Request, next: Next) -> laravel::Result<Resp
     Ok(next.run(request).await)
 }
 
+#[middleware]
+pub async fn require_event_manager(request: Request, next: Next) -> laravel::Result<Response> {
+    let active = current_active_org()?;
+    laravel::abort_unless(
+        matches!(active.role, OrgRole::Pemilik | OrgRole::AdminEvent),
+        403,
+    )?;
+    Ok(next.run(request).await)
+}
+
 pub fn current_active_org() -> laravel::Result<ActiveOrganization> {
     laravel::context::get_hidden::<ActiveOrganization>("active_org")
         .ok_or_else(|| laravel::abort(403))
