@@ -27,7 +27,7 @@ export default function VerifikasiEmail({ email }: VerifikasiEmailProps) {
                 {status ? (
                     <div
                         role="status"
-                        className="mb-5 rounded-[var(--radius-control)] border border-[#ABEFC6] bg-[var(--success-bg)] px-3.5 py-2.5 text-[14px] text-[var(--success)]"
+                        className="mb-5 rounded-[10px] border border-[#245242] bg-[#10241C] px-3.5 py-2.5 text-[14px] text-[var(--lp-mint)]"
                     >
                         {status}
                     </div>
@@ -37,20 +37,20 @@ export default function VerifikasiEmail({ email }: VerifikasiEmailProps) {
                     <button
                         type="submit"
                         disabled={form.processing}
-                        className="rv-btn-primary w-full"
+                        className="lp-btn-pill w-full"
                     >
                         {form.processing ? 'Mengirim ulang...' : 'Kirim ulang tautan verifikasi'}
                     </button>
                 </form>
 
-                <div className="mt-4 flex flex-col gap-2 sm:flex-row sm:justify-between">
-                    <Link href="/dashboard" className="rv-btn-secondary flex-1">
+                <div className="mt-4 flex flex-col gap-2.5 sm:flex-row sm:justify-between">
+                    <Link href="/dashboard" className="lp-btn-ghost flex-1">
                         Kembali ke dashboard
                     </Link>
                     <button
                         type="button"
                         onClick={() => router.post('/keluar')}
-                        className="rv-btn-secondary flex-1"
+                        className="lp-btn-ghost flex-1"
                     >
                         Keluar
                     </button>

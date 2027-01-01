@@ -26,7 +26,7 @@ export default function LupaSandi() {
                 {status ? (
                     <div
                         role="status"
-                        className="mb-5 rounded-[var(--radius-control)] border border-[#ABEFC6] bg-[var(--success-bg)] px-3.5 py-2.5 text-[14px] text-[var(--success)]"
+                        className="mb-5 rounded-[10px] border border-[#245242] bg-[#10241C] px-3.5 py-2.5 text-[14px] text-[var(--lp-mint)]"
                     >
                         {status}
                     </div>
@@ -36,9 +36,9 @@ export default function LupaSandi() {
                     <div>
                         <label
                             htmlFor="forgot-email"
-                            className="mb-1.5 block text-[14px] font-medium text-[var(--ink)]"
+                            className="mb-1.5 block text-[13px] font-medium text-[var(--lp-muted)]"
                         >
-                            Email
+                            Email panitia
                         </label>
                         <input
                             id="forgot-email"
@@ -47,11 +47,11 @@ export default function LupaSandi() {
                             required
                             value={form.data.email}
                             onChange={(e) => form.setData('email', e.target.value)}
-                            className="rv-input"
-                            placeholder="nama@organisasi.id"
+                            className="lp-input"
+                            placeholder="panitia@organisasi.id"
                         />
                         {form.errors.email ? (
-                            <p className="mt-1.5 text-[13px] text-[var(--danger)]">
+                            <p className="mt-1.5 text-[13px] text-[#FCA5A5]">
                                 {form.errors.email}
                             </p>
                         ) : null}
@@ -60,16 +60,16 @@ export default function LupaSandi() {
                     <button
                         type="submit"
                         disabled={form.processing}
-                        className="rv-btn-primary w-full"
+                        className="lp-btn-pill w-full"
                     >
                         {form.processing ? 'Mengirim...' : 'Kirim tautan atur ulang'}
                     </button>
                 </form>
 
-                <div className="mt-6 text-center">
+                <div className="mt-5 text-center">
                     <Link
                         href="/masuk"
-                        className="inline-flex min-h-[44px] items-center text-[14px] font-medium text-[var(--accent)] hover:underline"
+                        className="inline-flex min-h-[44px] items-center text-[14px] font-medium text-[var(--lp-lavender)] hover:underline"
                     >
                         Kembali ke halaman masuk
                     </Link>

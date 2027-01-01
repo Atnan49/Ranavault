@@ -1,9 +1,11 @@
 import { Link } from '@inertiajs/react';
 import type { ReactNode } from 'react';
+import { VaultMark } from '../components/landing/FigCraftArt';
 
 interface AuthLayoutProps {
     title: string;
     subtitle?: string;
+    badge?: string;
     children: ReactNode;
 }
 
@@ -27,24 +29,33 @@ export function BrandMark() {
     );
 }
 
-export default function AuthLayout({ title, subtitle, children }: AuthLayoutProps) {
+export default function AuthLayout({ title, subtitle, badge, children }: AuthLayoutProps) {
     return (
-        <div className="flex min-h-dvh flex-col bg-[var(--bg-subtle)] text-[var(--ink)]">
-            <header className="px-6 py-6">
-                <div className="mx-auto flex max-w-[440px] items-center justify-between">
-                    <Link href="/masuk" className="inline-flex min-h-[44px] items-center">
-                        <BrandMark />
+        <div className="flex min-h-dvh flex-col bg-[var(--lp-bg)] text-[var(--lp-ink)]">
+            <header className="border-b border-[var(--lp-border)] px-5 sm:px-6">
+                <div className="mx-auto flex h-[76px] max-w-[1120px] items-center justify-between">
+                    <Link
+                        href="/"
+                        className="inline-flex min-h-[44px] items-center gap-2.5 text-[18px] font-semibold tracking-[-0.02em] text-[var(--lp-ink)]"
+                    >
+                        <VaultMark />
+                        <span>Ranavault</span>
                     </Link>
                 </div>
             </header>
 
-            <main className="flex flex-1 items-start justify-center px-4 pb-16 pt-4 sm:px-6 sm:pt-10">
-                <div className="rv-card w-full max-w-[440px] p-6 sm:p-8">
-                    <h1 className="text-[24px] font-semibold leading-tight tracking-[-0.02em] text-[var(--ink)]">
+            <main className="flex flex-1 items-center justify-center px-5 py-12 sm:px-6 sm:py-16">
+                <div className="w-full max-w-[480px] rounded-[16px] border border-[var(--lp-border-soft)] bg-[var(--lp-surface)] p-6 sm:p-9">
+                    {badge ? (
+                        <span className="mb-4 inline-flex items-center rounded-full bg-[var(--lp-lavender)] px-3 py-1 text-[12px] font-medium leading-none text-[var(--lp-ink-pastel)]">
+                            {badge}
+                        </span>
+                    ) : null}
+                    <h1 className="font-[family-name:var(--font-display)] text-[34px] font-normal leading-[1.08] tracking-[-0.015em] text-[var(--lp-ink)] sm:text-[38px]">
                         {title}
                     </h1>
                     {subtitle ? (
-                        <p className="mt-2 text-[15px] leading-relaxed text-[var(--ink-muted)]">
+                        <p className="mt-2.5 text-[14px] leading-[1.6] text-[var(--lp-muted)]">
                             {subtitle}
                         </p>
                     ) : null}

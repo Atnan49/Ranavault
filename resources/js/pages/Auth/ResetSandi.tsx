@@ -31,9 +31,9 @@ export default function ResetSandi({ token, email }: ResetSandiProps) {
                     <div>
                         <label
                             htmlFor="reset-email"
-                            className="mb-1.5 block text-[14px] font-medium text-[var(--ink)]"
+                            className="mb-1.5 block text-[13px] font-medium text-[var(--lp-muted)]"
                         >
-                            Email
+                            Email panitia
                         </label>
                         <input
                             id="reset-email"
@@ -41,10 +41,10 @@ export default function ResetSandi({ token, email }: ResetSandiProps) {
                             autoComplete="username"
                             readOnly
                             value={form.data.email}
-                            className="rv-input bg-[var(--bg-subtle)] text-[var(--ink-muted)]"
+                            className="lp-input bg-[var(--lp-surface)] text-[var(--lp-muted)]"
                         />
                         {form.errors.email ? (
-                            <p className="mt-1.5 text-[13px] text-[var(--danger)]">
+                            <p className="mt-1.5 text-[13px] text-[#FCA5A5]">
                                 {form.errors.email}
                             </p>
                         ) : null}
@@ -53,7 +53,7 @@ export default function ResetSandi({ token, email }: ResetSandiProps) {
                     <div>
                         <label
                             htmlFor="reset-password"
-                            className="mb-1.5 block text-[14px] font-medium text-[var(--ink)]"
+                            className="mb-1.5 block text-[13px] font-medium text-[var(--lp-muted)]"
                         >
                             Kata sandi baru
                         </label>
@@ -65,10 +65,11 @@ export default function ResetSandi({ token, email }: ResetSandiProps) {
                             minLength={8}
                             value={form.data.password}
                             onChange={(e) => form.setData('password', e.target.value)}
-                            className="rv-input"
+                            className="lp-input"
+                            placeholder="Minimal 8 karakter"
                         />
                         {form.errors.password ? (
-                            <p className="mt-1.5 text-[13px] text-[var(--danger)]">
+                            <p className="mt-1.5 text-[13px] text-[#FCA5A5]">
                                 {form.errors.password}
                             </p>
                         ) : null}
@@ -77,7 +78,7 @@ export default function ResetSandi({ token, email }: ResetSandiProps) {
                     <div>
                         <label
                             htmlFor="reset-password-confirmation"
-                            className="mb-1.5 block text-[14px] font-medium text-[var(--ink)]"
+                            className="mb-1.5 block text-[13px] font-medium text-[var(--lp-muted)]"
                         >
                             Ulangi kata sandi baru
                         </label>
@@ -91,23 +92,24 @@ export default function ResetSandi({ token, email }: ResetSandiProps) {
                             onChange={(e) =>
                                 form.setData('password_confirmation', e.target.value)
                             }
-                            className="rv-input"
+                            className="lp-input"
+                            placeholder="Ulangi kata sandi baru..."
                         />
                     </div>
 
                     <button
                         type="submit"
                         disabled={form.processing}
-                        className="rv-btn-primary w-full"
+                        className="lp-btn-pill w-full"
                     >
                         {form.processing ? 'Menyimpan...' : 'Simpan kata sandi baru'}
                     </button>
                 </form>
 
-                <div className="mt-6 text-center">
+                <div className="mt-5 text-center">
                     <Link
                         href="/masuk"
-                        className="inline-flex min-h-[44px] items-center text-[14px] font-medium text-[var(--accent)] hover:underline"
+                        className="inline-flex min-h-[44px] items-center text-[14px] font-medium text-[var(--lp-lavender)] hover:underline"
                     >
                         Kembali ke halaman masuk
                     </Link>

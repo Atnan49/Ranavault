@@ -47,30 +47,33 @@ export default function UndanganTampil({ kode, invitation, loggedIn }: UndanganP
         <>
             <Head title={`Undangan · ${invitation.org_name}`} />
             <AuthLayout
-                title={`Undangan ke ${invitation.org_name}`}
+                badge="Undangan panitia"
+                title={`Bergabung dengan ${invitation.org_name}`}
                 subtitle="Periksa peran yang ditawarkan sebelum bergabung ke organisasi."
             >
-                <dl className="space-y-3 rounded-[var(--radius-control)] border border-[var(--line)] bg-[var(--bg-subtle)] p-4 text-[14px]">
+                <dl className="space-y-3 rounded-[12px] border border-[var(--lp-border-soft)] bg-[var(--lp-bg)] p-4 text-[14px]">
                     <div className="flex items-center justify-between gap-4">
-                        <dt className="text-[var(--ink-muted)]">Organisasi</dt>
-                        <dd className="min-w-0 break-words text-right font-medium text-[var(--ink)]">
+                        <dt className="text-[var(--lp-muted)]">Organisasi</dt>
+                        <dd className="min-w-0 break-words text-right font-medium text-[var(--lp-ink)]">
                             {invitation.org_name}
                         </dd>
                     </div>
                     <div className="flex items-center justify-between gap-4">
-                        <dt className="text-[var(--ink-muted)]">Peran</dt>
-                        <dd className="font-medium text-[var(--ink)]">{invitation.role_label}</dd>
+                        <dt className="text-[var(--lp-muted)]">Peran Anda</dt>
+                        <dd className="font-medium text-[var(--lp-ink)]">
+                            {invitation.role_label}
+                        </dd>
                     </div>
                     <div className="flex items-center justify-between gap-4">
-                        <dt className="text-[var(--ink-muted)]">Status</dt>
-                        <dd className="font-medium text-[var(--ink)]">{statusText}</dd>
+                        <dt className="text-[var(--lp-muted)]">Status</dt>
+                        <dd className="font-medium text-[var(--lp-ink)]">{statusText}</dd>
                     </div>
                 </dl>
 
                 {flashStatus ? (
                     <div
                         role="status"
-                        className="mt-4 rounded-[var(--radius-control)] border border-[#E6E8EB] bg-[var(--bg-subtle)] px-3.5 py-2.5 text-[14px] text-[var(--ink)]"
+                        className="mt-4 rounded-[10px] border border-[#245242] bg-[#10241C] px-3.5 py-2.5 text-[14px] text-[var(--lp-mint)]"
                     >
                         {flashStatus}
                     </div>
@@ -79,7 +82,7 @@ export default function UndanganTampil({ kode, invitation, loggedIn }: UndanganP
                 {errorMsg ? (
                     <div
                         role="alert"
-                        className="mt-4 rounded-[var(--radius-control)] border border-[#F0B4AE] bg-[var(--danger-bg)] px-3.5 py-2.5 text-[14px] text-[var(--danger)]"
+                        className="mt-4 rounded-[10px] border border-[#5A2429] bg-[#2A1215] px-3.5 py-2.5 text-[14px] text-[#FCA5A5]"
                     >
                         {errorMsg}
                     </div>
@@ -88,20 +91,20 @@ export default function UndanganTampil({ kode, invitation, loggedIn }: UndanganP
                 <div className="mt-6">
                     {!isValid ? (
                         <div className="space-y-3">
-                            <p className="text-[14px] leading-relaxed text-[var(--ink-muted)]">
+                            <p className="text-[14px] leading-relaxed text-[var(--lp-muted)]">
                                 Tautan undangan ini sudah tidak dapat dipakai. Minta pemilik
                                 organisasi untuk mengirim ulang undangan baru.
                             </p>
-                            <Link href="/masuk" className="rv-btn-secondary w-full">
+                            <Link href="/masuk" className="lp-btn-ghost w-full">
                                 Ke halaman masuk
                             </Link>
                         </div>
                     ) : loggedIn ? (
                         <div className="space-y-3">
                             {props.auth?.user?.email ? (
-                                <p className="text-[14px] text-[var(--ink-muted)]">
+                                <p className="text-[14px] text-[var(--lp-muted)]">
                                     Masuk sebagai{' '}
-                                    <strong className="text-[var(--ink)]">
+                                    <strong className="text-[var(--lp-ink)]">
                                         {props.auth.user.email}
                                     </strong>
                                 </p>
@@ -110,15 +113,15 @@ export default function UndanganTampil({ kode, invitation, loggedIn }: UndanganP
                                 <button
                                     type="submit"
                                     disabled={form.processing}
-                                    className="rv-btn-primary w-full"
+                                    className="lp-btn-pill w-full"
                                 >
-                                    {form.processing ? 'Memproses...' : 'Terima undangan'}
+                                    {form.processing ? 'Memproses...' : 'Terima Undangan'}
                                 </button>
                             </form>
                             <button
                                 type="button"
                                 onClick={() => router.post('/keluar')}
-                                className="rv-btn-secondary w-full"
+                                className="lp-btn-ghost w-full"
                             >
                                 Keluar &amp; ganti akun
                             </button>
@@ -126,12 +129,16 @@ export default function UndanganTampil({ kode, invitation, loggedIn }: UndanganP
                     ) : (
                         <Link
                             href={`/masuk?intended=/undangan/${encodeURIComponent(kode)}`}
-                            className="rv-btn-primary w-full"
+                            className="lp-btn-pill w-full"
                         >
                             Masuk atau daftar untuk menerima
                         </Link>
                     )}
                 </div>
+
+                <p className="mt-5 text-[13px] text-[var(--lp-nav-muted)]">
+                    Undangan berlaku 72 jam dan hanya dapat diterima oleh email yang diundang.
+                </p>
             </AuthLayout>
         </>
     );
