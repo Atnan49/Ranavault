@@ -12,6 +12,7 @@ pub fn routes(route: &mut Router, app_domain: &str, portal_base_domain: &str) {
         route.post("/masuk", auth::login);
         route.get("/auth/google/redirect", auth::google_redirect);
         route.get("/auth/google/callback", auth::google_callback);
+        crate::http::handlers::verification::register_routes(route);
     });
 
     route.domain(&portal_pattern).group(|route| {

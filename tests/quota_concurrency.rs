@@ -1,7 +1,8 @@
 use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use app::models::{Category, Event, Registration};
+use app::models::{Category, Registration};
+use app::testing::create_test_event;
 use laravel::db;
 use laravel::model::create;
 use laravel::testing::prelude::*;
@@ -37,12 +38,7 @@ fn non_tx_app() -> Application {
 async fn duplicate_idempotency_key_returns_original_without_double_charge(
     app: Application,
 ) -> laravel::Result<()> {
-    let event = create!(Event {
-        subdomain: "idemtest",
-        judul: "Idempotency Fest",
-        status: "terbit",
-    })
-    .await?;
+    let event = create_test_event("idemtest", "Idempotency Fest", "terbit").await?;
 
     let category = create!(Category {
         event_id: event.id,
@@ -94,19 +90,9 @@ async fn duplicate_idempotency_key_returns_original_without_double_charge(
 
 #[laravel::test]
 async fn cross_event_category_is_rejected_with_404(app: Application) -> laravel::Result<()> {
-    create!(Event {
-        subdomain: "eventa",
-        judul: "Event A",
-        status: "terbit",
-    })
-    .await?;
+    create_test_event("eventa", "Event A", "terbit").await?;
 
-    let event_b = create!(Event {
-        subdomain: "eventb",
-        judul: "Event B",
-        status: "terbit",
-    })
-    .await?;
+    let event_b = create_test_event("eventb", "Event B", "terbit").await?;
 
     let cat_b = create!(Category {
         event_id: event_b.id,
@@ -137,14 +123,9 @@ async fn parallel_duplicate_idempotency_key_charges_once() -> laravel::Result<()
     let app = Arc::new(non_tx_app());
     let slug = unique_slug("idemp");
 
-    let (event_id, category_id) = app
+    let (event_id, org_id, category_id) = app
         .scope(async || {
-            let event = create!(Event {
-                subdomain: &slug,
-                judul: "Parallel Idempotency",
-                status: "terbit",
-            })
-            .await?;
+            let event = create_test_event(&slug, "Parallel Idempotency", "terbit").await?;
 
             let category = create!(Category {
                 event_id: event.id,
@@ -154,7 +135,7 @@ async fn parallel_duplicate_idempotency_key_charges_once() -> laravel::Result<()
             })
             .await?;
 
-            Ok::<(u64, u64), laravel::Error>((event.id, category.id))
+            Ok::<(u64, u64, u64), laravel::Error>((event.id, event.organization_id, category.id))
         })
         .await?;
 
@@ -207,6 +188,9 @@ async fn parallel_duplicate_idempotency_key_charges_once() -> laravel::Result<()
             db::query!("DELETE FROM events WHERE id = {event_id}")
                 .delete()
                 .await?;
+            db::query!("DELETE FROM organizations WHERE id = {org_id}")
+                .delete()
+                .await?;
             Ok::<(i32, u64), laravel::Error>((cat.terisi, count))
         })
         .await?;
@@ -224,14 +208,9 @@ async fn hundred_concurrent_registrations_allow_exactly_ten_seats() -> laravel::
     let app = Arc::new(non_tx_app());
     let slug = unique_slug("stress");
 
-    let (event_id, category_id) = app
+    let (event_id, org_id, category_id) = app
         .scope(async || {
-            let event = create!(Event {
-                subdomain: &slug,
-                judul: "Stress Test 100x",
-                status: "terbit",
-            })
-            .await?;
+            let event = create_test_event(&slug, "Stress Test 100x", "terbit").await?;
 
             let category = create!(Category {
                 event_id: event.id,
@@ -241,7 +220,7 @@ async fn hundred_concurrent_registrations_allow_exactly_ten_seats() -> laravel::
             })
             .await?;
 
-            Ok::<(u64, u64), laravel::Error>((event.id, category.id))
+            Ok::<(u64, u64, u64), laravel::Error>((event.id, event.organization_id, category.id))
         })
         .await?;
 
@@ -292,6 +271,9 @@ async fn hundred_concurrent_registrations_allow_exactly_ten_seats() -> laravel::
             db::query!("DELETE FROM events WHERE id = {event_id}")
                 .delete()
                 .await?;
+            db::query!("DELETE FROM organizations WHERE id = {org_id}")
+                .delete()
+                .await?;
             Ok::<(i32, u64), laravel::Error>((cat.terisi, count))
         })
         .await?;
@@ -307,12 +289,7 @@ async fn hundred_concurrent_registrations_allow_exactly_ten_seats() -> laravel::
 
 #[laravel::test]
 async fn invalid_email_is_rejected_with_422(app: Application) -> laravel::Result<()> {
-    let event = create!(Event {
-        subdomain: "valtest",
-        judul: "Validation Fest",
-        status: "terbit",
-    })
-    .await?;
+    let event = create_test_event("valtest", "Validation Fest", "terbit").await?;
 
     let category = create!(Category {
         event_id: event.id,
@@ -341,12 +318,7 @@ async fn invalid_email_is_rejected_with_422(app: Application) -> laravel::Result
 async fn duplicate_idempotency_key_different_category_returns_409(
     app: Application,
 ) -> laravel::Result<()> {
-    let event = create!(Event {
-        subdomain: "idemcat",
-        judul: "Idem Cat Fest",
-        status: "terbit",
-    })
-    .await?;
+    let event = create_test_event("idemcat", "Idem Cat Fest", "terbit").await?;
 
     let cat_a = create!(Category {
         event_id: event.id,
@@ -394,14 +366,9 @@ async fn parallel_duplicate_idempotency_key_on_last_seat_returns_original() -> l
     let app = Arc::new(non_tx_app());
     let slug = unique_slug("lastseat");
 
-    let (event_id, category_id) = app
+    let (event_id, org_id, category_id) = app
         .scope(async || {
-            let event = create!(Event {
-                subdomain: &slug,
-                judul: "Last Seat Test",
-                status: "terbit",
-            })
-            .await?;
+            let event = create_test_event(&slug, "Last Seat Test", "terbit").await?;
 
             let category = create!(Category {
                 event_id: event.id,
@@ -411,7 +378,7 @@ async fn parallel_duplicate_idempotency_key_on_last_seat_returns_original() -> l
             })
             .await?;
 
-            Ok::<(u64, u64), laravel::Error>((event.id, category.id))
+            Ok::<(u64, u64, u64), laravel::Error>((event.id, event.organization_id, category.id))
         })
         .await?;
 
@@ -456,6 +423,9 @@ async fn parallel_duplicate_idempotency_key_on_last_seat_returns_original() -> l
                 .count()
                 .await?;
             db::query!("DELETE FROM events WHERE id = {event_id}")
+                .delete()
+                .await?;
+            db::query!("DELETE FROM organizations WHERE id = {org_id}")
                 .delete()
                 .await?;
             Ok::<(i32, u64), laravel::Error>((cat.terisi, count))

@@ -2,6 +2,7 @@ use laravel::db;
 use laravel::hash::PasswordHash;
 use laravel::model::create;
 
+use crate::actions::organizations::create_personal_organization_tx;
 use crate::models::{SocialAccount, User};
 
 #[derive(Debug, PartialEq, Eq, thiserror::Error)]
@@ -25,7 +26,7 @@ pub async fn link_or_create_google_user(
 ) -> Result<User, AuthError> {
     let normalized_email = email.trim().to_ascii_lowercase();
 
-    let outcome: laravel::Result<Result<User, AuthError>> = db::transaction(async |_tx| {
+    let outcome: laravel::Result<Result<User, AuthError>> = db::transaction(async |tx| {
         if let Some(account) = SocialAccount::first_where(
             SocialAccount::provider.eq("google")
                 & SocialAccount::provider_user_id.eq(provider_user_id),
@@ -64,6 +65,8 @@ pub async fn link_or_create_google_user(
             provider_user_id,
         })
         .await?;
+
+        create_personal_organization_tx(tx, user.id, name.trim()).await?;
 
         Ok(Ok(user))
     })

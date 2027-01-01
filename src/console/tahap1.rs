@@ -15,15 +15,27 @@ use crate::actions::expirations::release_expired_registrations;
 use crate::actions::registrations::{ReserveError, ReserveSeatInput, reserve_seat};
 use crate::config::Domains;
 use crate::http::handlers::portal;
-use crate::models::{Category, Event, Registration};
+use crate::models::{Category, Event, Organization, Registration};
 
 /// Seed two temporary demo events for Task 6 dual-subdomain verification.
 #[command("tahap1:seed")]
 pub async fn seed(console: &mut Console) -> laravel::Result<()> {
+    let demo_org = match Organization::first_where(Organization::slug.eq("tahap1-demo")).await? {
+        Some(org) => org,
+        None => {
+            create!(Organization {
+                nama: "Ranavault Demo Tahap 1",
+                slug: "tahap1-demo",
+            })
+            .await?
+        }
+    };
+
     let arkadia = match Event::first_where(Event::subdomain.eq("arkadia")).await? {
         Some(event) => event,
         None => {
             create!(Event {
+                organization_id: demo_org.id,
                 subdomain: "arkadia",
                 judul: "Arkadia Fest 2027",
                 status: "terbit",
@@ -50,6 +62,7 @@ pub async fn seed(console: &mut Console) -> laravel::Result<()> {
         .is_none()
     {
         create!(Event {
+            organization_id: demo_org.id,
             subdomain: "forumproduk",
             judul: "Forum Produk Nusantara",
             status: "terbit",
@@ -74,7 +87,15 @@ pub async fn verify_cloud(console: &mut Console) -> laravel::Result<()> {
     let slug = format!("stresscloud{ms}");
     let storage_path = format!("proofs/tahap1-verify-{ms}.pdf");
 
+    let temp_org = create!(Organization {
+        nama: "Cloud Verify Org",
+        slug: &format!("verify-{slug}"),
+    })
+    .await?;
+    let temp_org_id = temp_org.id;
+
     let event = create!(Event {
+        organization_id: temp_org_id,
         subdomain: &slug,
         judul: "Cloud Verify 100x",
         status: "terbit",
@@ -110,6 +131,9 @@ pub async fn verify_cloud(console: &mut Console) -> laravel::Result<()> {
             .await;
     }
     let _ = db::query!("DELETE FROM events WHERE id = {event_id}")
+        .delete()
+        .await;
+    let _ = db::query!("DELETE FROM organizations WHERE id = {temp_org_id}")
         .delete()
         .await;
 
@@ -241,6 +265,9 @@ pub async fn cleanup(console: &mut Console) -> laravel::Result<()> {
     let deleted = db::query!("DELETE FROM events WHERE subdomain IN ('arkadia', 'forumproduk')")
         .delete()
         .await?;
+    let _ = db::query!("DELETE FROM organizations WHERE slug = 'tahap1-demo'")
+        .delete()
+        .await;
     console.line(format!("Deleted {deleted} temporary demo event(s)."));
     Ok(())
 }

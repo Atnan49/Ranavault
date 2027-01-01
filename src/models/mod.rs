@@ -1,12 +1,22 @@
+mod activity_log;
+mod brand_kit;
 mod category;
 mod event;
+mod organization;
+mod organization_invitation;
+mod organization_member;
 mod payment;
 mod registration;
 mod social_account;
 mod user;
 
+pub use activity_log::ActivityLog;
+pub use brand_kit::BrandKit;
 pub use category::Category;
 pub use event::Event;
+pub use organization::Organization;
+pub use organization_invitation::OrganizationInvitation;
+pub use organization_member::{OrgRole, OrganizationMember};
 pub use payment::Payment;
 pub use registration::Registration;
 pub use social_account::SocialAccount;

@@ -1,3 +1,5 @@
+pub mod activity;
 pub mod auth;
 pub mod expirations;
+pub mod organizations;
 pub mod registrations;

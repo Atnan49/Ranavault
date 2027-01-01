@@ -1,22 +1,11 @@
-use app::models::Event;
-use laravel::model::create;
+use app::testing::create_test_event;
 use laravel::testing::prelude::*;
 
 #[laravel::test]
 async fn two_subdomains_render_distinct_events(app: Application) -> laravel::Result<()> {
-    create!(Event {
-        subdomain: "arkadia",
-        judul: "Arkadia Fest 2027",
-        status: "terbit",
-    })
-    .await?;
+    create_test_event("arkadia", "Arkadia Fest 2027", "terbit").await?;
 
-    create!(Event {
-        subdomain: "forumproduk",
-        judul: "Forum Produk Nusantara",
-        status: "terbit",
-    })
-    .await?;
+    create_test_event("forumproduk", "Forum Produk Nusantara", "terbit").await?;
 
     let arkadia = app
         .get("/")
@@ -49,12 +38,7 @@ async fn unknown_subdomain_returns_404(app: Application) {
 
 #[laravel::test]
 async fn draft_event_subdomain_returns_404(app: Application) -> laravel::Result<()> {
-    create!(Event {
-        subdomain: "drafrahasia",
-        judul: "Event Draf",
-        status: "draf",
-    })
-    .await?;
+    create_test_event("drafrahasia", "Event Draf", "draf").await?;
 
     app.get("/")
         .header("host", "drafrahasia.ranavault.test")
@@ -66,12 +50,7 @@ async fn draft_event_subdomain_returns_404(app: Application) -> laravel::Result<
 
 #[laravel::test]
 async fn platform_host_does_not_leak_event_portal(app: Application) -> laravel::Result<()> {
-    create!(Event {
-        subdomain: "arkadia",
-        judul: "Arkadia Fest 2027",
-        status: "terbit",
-    })
-    .await?;
+    create_test_event("arkadia", "Arkadia Fest 2027", "terbit").await?;
 
     let response = app.get("/").header("host", "ranavault.test").await;
     response.assert_ok();
@@ -90,12 +69,7 @@ async fn multi_label_unknown_subdomain_returns_404(app: Application) {
 
 #[laravel::test]
 async fn platform_auth_routes_return_404_on_event_subdomain(app: Application) -> laravel::Result<()> {
-    create!(Event {
-        subdomain: "arkadia",
-        judul: "Arkadia Fest 2027",
-        status: "terbit",
-    })
-    .await?;
+    create_test_event("arkadia", "Arkadia Fest 2027", "terbit").await?;
 
     app.post("/daftar")
         .header("host", "arkadia.ranavault.test")

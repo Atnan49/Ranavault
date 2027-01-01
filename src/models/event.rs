@@ -4,6 +4,7 @@ use laravel::time::Timestamp;
 #[model]
 pub struct Event {
     pub id: u64,
+    pub organization_id: u64,
     pub subdomain: String,
     pub judul: String,
     #[default]

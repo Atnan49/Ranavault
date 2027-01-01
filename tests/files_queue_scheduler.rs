@@ -1,7 +1,8 @@
 use app::actions::expirations::release_expired_registrations;
 use app::actions::registrations::{ReserveSeatInput, reserve_seat};
 use app::jobs::SendRegistrationConfirmation;
-use app::models::{Category, Event, Payment, Registration};
+use app::models::{Category, Payment, Registration};
+use app::testing::create_test_event;
 use laravel::db;
 use laravel::model::{create, update};
 use laravel::storage;
@@ -50,12 +51,7 @@ async fn register_and_get_upload_url(
 #[laravel::test]
 async fn upload_rejects_svg_html_and_oversized_pdf(app: Application) -> laravel::Result<()> {
     let _disk = storage::fake("local")?;
-    let event = create!(Event {
-        subdomain: "uploadrej",
-        judul: "Upload Reject Fest",
-        status: "terbit",
-    })
-    .await?;
+    let event = create_test_event("uploadrej", "Upload Reject Fest", "terbit").await?;
     let category = create!(Category {
         event_id: event.id,
         nama: "UI/UX",
@@ -111,12 +107,7 @@ async fn upload_rejects_svg_html_and_oversized_pdf(app: Application) -> laravel:
 #[laravel::test]
 async fn valid_pdf_is_served_only_via_valid_signed_url(app: Application) -> laravel::Result<()> {
     let _disk = storage::fake("local")?;
-    let event = create!(Event {
-        subdomain: "uploadok",
-        judul: "Upload OK Fest",
-        status: "terbit",
-    })
-    .await?;
+    let event = create_test_event("uploadok", "Upload OK Fest", "terbit").await?;
     let category = create!(Category {
         event_id: event.id,
         nama: "Web App",
@@ -208,12 +199,7 @@ async fn valid_pdf_is_served_only_via_valid_signed_url(app: Application) -> lara
 async fn confirmation_email_job_enqueues_once_on_database_and_runs(
     app: Application,
 ) -> laravel::Result<()> {
-    let event = create!(Event {
-        subdomain: "mailtest",
-        judul: "Mail Queue Fest",
-        status: "terbit",
-    })
-    .await?;
+    let event = create_test_event("mailtest", "Mail Queue Fest", "terbit").await?;
     let category = create!(Category {
         event_id: event.id,
         nama: "CTF",
@@ -266,12 +252,7 @@ async fn confirmation_email_job_enqueues_once_on_database_and_runs(
 async fn scheduler_releases_only_expired_without_proof_exactly_once(
     _app: Application,
 ) -> laravel::Result<()> {
-    let event = create!(Event {
-        subdomain: "exptest",
-        judul: "Expiry Fest",
-        status: "terbit",
-    })
-    .await?;
+    let event = create_test_event("exptest", "Expiry Fest", "terbit").await?;
     let category = create!(Category {
         event_id: event.id,
         nama: "Seminar",
@@ -352,12 +333,7 @@ async fn upload_after_expiry_returns_409_and_creates_no_payment(
     app: Application,
 ) -> laravel::Result<()> {
     let _disk = storage::fake("local")?;
-    let event = create!(Event {
-        subdomain: "lateproof",
-        judul: "Late Proof Fest",
-        status: "terbit",
-    })
-    .await?;
+    let event = create_test_event("lateproof", "Late Proof Fest", "terbit").await?;
     let category = create!(Category {
         event_id: event.id,
         nama: "Web App",
