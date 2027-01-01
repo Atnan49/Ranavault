@@ -3,7 +3,8 @@ use laravel::http::middleware::{LimitBody, Throttle, ValidateSignature};
 use laravel::prelude::*;
 
 use crate::http::handlers::{
-    account, auth, dashboard, invitations, organization, passwords, portal, verification, welcome,
+    account, auth, dashboard, invitations, media, organization, passwords, portal, verification,
+    welcome,
 };
 use crate::http::middleware::{
     require_owner, resolve_active_organization, resolve_optional_active_organization,
@@ -61,6 +62,7 @@ pub fn routes(route: &mut Router, app_domain: &str, portal_base_domain: &str) {
                 .group(|route| {
                     route.get("/dashboard", dashboard::index);
                     route.post("/dashboard/organisasi-aktif", dashboard::switch_org);
+                    route.get("/media/{token}", media::show_app);
 
                     route.middleware(require_owner).group(|route| {
                         route.get("/dashboard/organisasi", organization::show);
@@ -91,6 +93,7 @@ pub fn routes(route: &mut Router, app_domain: &str, portal_base_domain: &str) {
 
     route.domain(&portal_pattern).group(|route| {
         route.get("/", portal::home::show);
+        route.get("/media/{token}", media::show_portal);
         route.post("/daftar/{category_id}", portal::registrations::store);
         route
             .post("/status/{registration_id}/bukti", portal::proofs::store)

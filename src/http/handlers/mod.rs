@@ -2,6 +2,7 @@ pub mod account;
 pub mod auth;
 pub mod dashboard;
 pub mod invitations;
+pub mod media;
 pub mod organization;
 pub mod passwords;
 pub mod portal;
