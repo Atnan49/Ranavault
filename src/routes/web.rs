@@ -7,6 +7,7 @@ pub fn routes(route: &mut Router, portal_base_domain: &str) {
 
     route.domain(&portal_pattern).group(|route| {
         route.get("/", portal::home::show);
+        route.post("/daftar/{category_id}", portal::registrations::store);
     });
 
     route.get("/", welcome::show);
