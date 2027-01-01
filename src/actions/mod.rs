@@ -1,5 +1,6 @@
 pub mod activity;
 pub mod auth;
+pub mod events;
 pub mod expirations;
 pub mod invitations;
 pub mod media;

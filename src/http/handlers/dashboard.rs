@@ -23,14 +23,20 @@ pub async fn index() -> laravel::Result<Page> {
         .get()
         .await?;
 
+    let now_ts = laravel::now().timestamp();
     let event_items: Vec<_> = events
         .into_iter()
         .map(|event| {
+            let phase = crate::actions::events::compute_event_phase(&event, now_ts);
             json!({
                 "id": event.id,
                 "judul": event.judul,
                 "subdomain": event.subdomain,
                 "status": event.status,
+                "phase": phase.as_str(),
+                "jenis": event.jenis,
+                "tanggal_mulai": event.tanggal_mulai.map(|d| d.to_string()),
+                "tanggal_selesai": event.tanggal_selesai.map(|d| d.to_string()),
             })
         })
         .collect();
@@ -38,12 +44,14 @@ pub async fn index() -> laravel::Result<Page> {
     let portal_base = laravel::config()
         .section::<crate::config::Domains>()
         .portal_base_domain();
+    let can_manage_events = matches!(active.role, OrgRole::Pemilik | OrgRole::AdminEvent);
 
     Ok(inertia::render(
         "Dashboard/Index",
         props! {
             "events" => event_items,
             "portalBase" => portal_base,
+            "canManageEvents" => can_manage_events,
         },
     ))
 }

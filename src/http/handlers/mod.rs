@@ -1,6 +1,7 @@
 pub mod account;
 pub mod auth;
 pub mod dashboard;
+pub mod events;
 pub mod invitations;
 pub mod media;
 pub mod organization;

@@ -3,11 +3,12 @@ use laravel::http::middleware::{LimitBody, Throttle, ValidateSignature};
 use laravel::prelude::*;
 
 use crate::http::handlers::{
-    account, auth, dashboard, invitations, media, organization, passwords, portal, verification,
-    welcome,
+    account, auth, dashboard, events, invitations, media, organization, passwords, portal,
+    verification, welcome,
 };
 use crate::http::middleware::{
-    require_owner, resolve_active_organization, resolve_optional_active_organization,
+    require_event_manager, require_owner, resolve_active_organization,
+    resolve_optional_active_organization,
 };
 
 pub fn routes(route: &mut Router, app_domain: &str, portal_base_domain: &str) {
@@ -63,8 +64,37 @@ pub fn routes(route: &mut Router, app_domain: &str, portal_base_domain: &str) {
                     route.get("/dashboard", dashboard::index);
                     route.post("/dashboard/organisasi-aktif", dashboard::switch_org);
                     route.get("/media/{token}", media::show_app);
+                    route.get("/dashboard/event/{event_id}", events::show);
+
+                    route.middleware(require_event_manager).group(|route| {
+                        route.get("/dashboard/buat", events::create_page);
+                        route.post("/dashboard/buat", events::store_draft);
+                        route.get("/dashboard/cek-subdomain", events::check_subdomain);
+                        route.get("/dashboard/event/{event_id}/buat/{langkah}", events::wizard_step);
+                        route.put("/dashboard/event/{event_id}/buat/1", events::update_basics);
+                        route.put("/dashboard/event/{event_id}/buat/2", events::update_identity);
+                        route.put("/dashboard/event/{event_id}/buat/6", events::update_payment);
+                        route
+                            .post(
+                                "/dashboard/event/{event_id}/media/{slot}",
+                                events::upload_media,
+                            )
+                            .middleware(LimitBody::megabytes(3));
+                        route.put("/dashboard/event/{event_id}/bagian", events::update_sections);
+                        route.get(
+                            "/dashboard/event/{event_id}/pengaturan",
+                            events::settings_page,
+                        );
+                        route.put(
+                            "/dashboard/event/{event_id}/pengaturan",
+                            events::update_settings,
+                        );
+                        route.post("/dashboard/event/{event_id}/terbitkan", events::publish);
+                        route.post("/dashboard/event/{event_id}/arsipkan", events::archive);
+                    });
 
                     route.middleware(require_owner).group(|route| {
+                        route.delete("/dashboard/event/{event_id}", events::destroy);
                         route.get("/dashboard/organisasi", organization::show);
                         route.put("/dashboard/organisasi/profil", organization::update_profile);
                         route.put(
