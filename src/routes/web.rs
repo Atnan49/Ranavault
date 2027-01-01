@@ -14,6 +14,8 @@ pub fn routes(route: &mut Router, app_domain: &str, portal_base_domain: &str) {
 
     route.domain(app_domain).group(|route| {
         route.get("/", welcome::show);
+        route.get("/syarat", welcome::syarat);
+        route.get("/privasi", welcome::privasi);
         route.get("/undangan/{kode}", invitations::show);
 
         route.middleware(RedirectIfAuthenticated).group(|route| {

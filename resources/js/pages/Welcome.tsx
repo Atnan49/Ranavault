@@ -1,144 +1,840 @@
-import { Head } from '@inertiajs/react';
+import { Head, Link, usePage } from '@inertiajs/react';
+import { useEffect, useState } from 'react';
+import {
+    KomunitasIllustration,
+    LombaIllustration,
+    PillArrow,
+    PlayfulEyes,
+    SeminarIllustration,
+} from '../components/landing/FigCraftArt';
+import LandingFooter from '../components/landing/LandingFooter';
+import LandingNav from '../components/landing/LandingNav';
+import { Reveal } from '../components/landing/Reveal';
+import type { SharedProps } from '../types';
 
-import { RustArtwork } from '../welcome/artwork';
-
-interface Props {
-    laravelVersion: string;
+interface PortalIdentity {
+    id: 'lomba' | 'seminar' | 'komunitas';
+    kind: string;
+    address: string;
+    accent: string;
+    name: string;
+    meta: string;
+    tagline: string;
+    schedule: string;
+    cta: string;
+    categories: {
+        name: string;
+        detail: string;
+        price: string;
+        remaining: string;
+    }[];
 }
 
-export default function Welcome({ laravelVersion }: Props) {
+const PORTAL_IDENTITIES: PortalIdentity[] = [
+    {
+        id: 'lomba',
+        kind: 'Lomba',
+        address: 'arkadia.ranavault.com',
+        accent: '#DAC6F9',
+        name: 'Arkadia Fest 2027',
+        meta: 'Lomba · Himpunan Informatika',
+        tagline: 'Kompetisi aplikasi web dan desain antarmuka tingkat mahasiswa.',
+        schedule: 'Tutup 18 Des 2026 · Daring & Auditorium C',
+        cta: 'Daftar Lomba',
+        categories: [
+            {
+                name: 'Web Application',
+                detail: 'Tim 1 hingga 3 orang · Gelombang 2',
+                price: 'Rp85.000',
+                remaining: '10 tim tersisa',
+            },
+            {
+                name: 'UI/UX Design',
+                detail: 'Tim 1 hingga 3 orang · Gelombang 2',
+                price: 'Rp75.000',
+                remaining: '12 tim tersisa',
+            },
+        ],
+    },
+    {
+        id: 'seminar',
+        kind: 'Seminar',
+        address: 'forumproduk.ranavault.com',
+        accent: '#A6E8CD',
+        name: 'Forum Produk Nusantara',
+        meta: 'Seminar · Komunitas Produk Kampus',
+        tagline: 'Diskusi terbuka bersama praktisi desain dan rekayasa perangkat lunak.',
+        schedule: '24 Jan 2027 · Aula Fakultas Ekonomi',
+        cta: 'Daftar Seminar',
+        categories: [
+            {
+                name: 'Tiket Reguler',
+                detail: 'Perorangan · Tanpa akun peserta',
+                price: 'Gratis',
+                remaining: '84 kursi tersisa',
+            },
+            {
+                name: 'Sesi Lokakarya',
+                detail: 'Perorangan · Termasuk materi',
+                price: 'Rp45.000',
+                remaining: '16 kursi tersisa',
+            },
+        ],
+    },
+    {
+        id: 'komunitas',
+        kind: 'Komunitas',
+        address: 'laripagi.ranavault.com',
+        accent: '#FBE180',
+        name: 'Lari Pagi Kota 10K',
+        meta: 'Komunitas · Klub Lari Akhir Pekan',
+        tagline: 'Lari bersama rute pusat kota untuk pelari pemula hingga komunitas.',
+        schedule: '14 Feb 2027 · Balai Kota, 06.00 WIB',
+        cta: 'Daftar Lari',
+        categories: [
+            {
+                name: 'Kategori 5K Fun Run',
+                detail: 'Perorangan · Tiket QR race pack',
+                price: 'Rp120.000',
+                remaining: '42 slot tersisa',
+            },
+            {
+                name: 'Kategori 10K Open',
+                detail: 'Perorangan · Tiket QR race pack',
+                price: 'Rp175.000',
+                remaining: '19 slot tersisa',
+            },
+        ],
+    },
+];
+
+const HERO_CARDS = [
+    {
+        id: 'lomba' as const,
+        tag: 'Lomba',
+        title: 'Lomba & Kompetisi Tim',
+        desc: 'Gelombang harga otomatis, unggah berkas privat, dan pengumpulan karya terkunci tepat waktu.',
+        cta: 'Lihat Contoh Lomba',
+        bg: 'bg-[var(--lp-lavender)]',
+        Illustration: LombaIllustration,
+    },
+    {
+        id: 'seminar' as const,
+        tag: 'Seminar',
+        title: 'Seminar & Lokakarya',
+        desc: 'Pendaftaran cepat tanpa akun peserta, tautan status email, dan tiket QR siap pindai di hari H.',
+        cta: 'Lihat Contoh Seminar',
+        bg: 'bg-[var(--lp-mint)]',
+        Illustration: SeminarIllustration,
+    },
+    {
+        id: 'komunitas' as const,
+        tag: 'Komunitas',
+        title: 'Lari & Acara Kampus',
+        desc: 'Uang masuk langsung ke rekening atau QRIS panitia tanpa potongan, arsip tetap milik organisasi.',
+        cta: 'Lihat Contoh Komunitas',
+        bg: 'bg-[var(--lp-yellow)]',
+        Illustration: KomunitasIllustration,
+    },
+];
+
+const STEPS = [
+    {
+        number: '01',
+        color: 'text-[var(--lp-lavender)]',
+        title: 'Pasang identitas',
+        desc: 'Unggah logo, poster, warna utama, dan pilih alamat subdomain acaramu sendiri.',
+    },
+    {
+        number: '02',
+        color: 'text-[var(--lp-mint)]',
+        title: 'Atur kategori & form',
+        desc: 'Tentukan kuota, gelombang harga otomatis, pertanyaan pendaftaran, serta rulebook.',
+    },
+    {
+        number: '03',
+        color: 'text-[var(--lp-yellow)]',
+        title: 'Terbitkan',
+        desc: 'Bagikan tautan portal ke peserta, verifikasi bukti bayar, dan pindai QR di hari H.',
+    },
+];
+
+const PLANS = [
+    {
+        name: 'Gratis',
+        price: 'Rp0',
+        limit: 'Hingga 200 peserta per event',
+        features: [
+            'Subdomain, 1 template',
+            'Pendaftaran perorangan saja',
+            'Dokumen & pengumuman umum',
+            'Check-in tiket QR · Potongan 0%',
+        ],
+        cta: 'Mulai Gratis',
+        highlighted: false,
+    },
+    {
+        name: 'Per event',
+        price: 'Rp99.000',
+        limit: 'Hingga 1.000 peserta per event',
+        features: [
+            'Subdomain atau domain sendiri',
+            'Pendaftaran perorangan & tim',
+            'Portal aktif hingga acara selesai, arsip tetap tersimpan',
+            'Semua template, font & sponsor',
+            'Tanpa label platform · Potongan 0%',
+        ],
+        cta: 'Buat Event',
+        highlighted: true,
+    },
+    {
+        name: 'Organisasi',
+        price: 'Rp699.000',
+        limit: 'Event tidak dibatasi per tahun',
+        features: [
+            'Identitas bawaan organisasi',
+            'Hingga 1.000 peserta per event',
+            'Domain & sertifikat sendiri',
+            'Arsip utuh saat ganti pengurus',
+        ],
+        cta: 'Pilih Tahunan',
+        highlighted: false,
+    },
+];
+
+const FAQS = [
+    {
+        q: 'Uang pendaftaran masuk ke mana?',
+        a: 'Langsung ke rekening atau QRIS penyelenggara. Ranavault tidak menampung dana tiket dan tidak mengambil potongan.',
+    },
+    {
+        q: 'Apakah panitia perlu bisa coding?',
+        a: 'Tidak. Susunan portal sudah disiapkan untuk pendaftaran event; panitia tinggal memasang logo, warna, kategori, dan dokumen.',
+    },
+    {
+        q: 'Bisa dipakai untuk acara selain lomba?',
+        a: 'Bisa. Mendukung pendaftaran tanpa akun untuk seminar dan lari komunitas, serta akun tim untuk lomba.',
+    },
+];
+
+export default function Welcome() {
+    const { props } = usePage<SharedProps>();
+    const user = props.auth?.user ?? null;
+    const ctaHref = user ? '/dashboard' : '/masuk?tab=daftar';
+
+    const [activeIdx, setActiveIdx] = useState(0);
+    const [paused, setPaused] = useState(false);
+    const [reducedMotion, setReducedMotion] = useState(false);
+    const [openFaq, setOpenFaq] = useState<number | null>(0);
+
+    useEffect(() => {
+        const mq = window.matchMedia('(prefers-reduced-motion: reduce)');
+        setReducedMotion(mq.matches);
+        const onChange = (event: MediaQueryListEvent) => setReducedMotion(event.matches);
+        mq.addEventListener('change', onChange);
+        return () => mq.removeEventListener('change', onChange);
+    }, []);
+
+    useEffect(() => {
+        if (paused || reducedMotion) return;
+        const timer = window.setInterval(() => {
+            setActiveIdx((prev) => (prev + 1) % PORTAL_IDENTITIES.length);
+        }, 4000);
+        return () => window.clearInterval(timer);
+    }, [paused, reducedMotion]);
+
+    const currentIdentity = PORTAL_IDENTITIES[activeIdx];
+
+    const selectShowcase = (id: PortalIdentity['id']) => {
+        const idx = PORTAL_IDENTITIES.findIndex((item) => item.id === id);
+        if (idx >= 0) {
+            setActiveIdx(idx);
+            setPaused(true);
+        }
+        document.getElementById('contoh-portal')?.scrollIntoView({
+            behavior: reducedMotion ? 'auto' : 'smooth',
+        });
+    };
+
     return (
         <>
-            <Head title="Laravel" />
+            <Head title="Ranavault · Portal pendaftaran untuk event-mu sendiri" />
+            <div className="min-h-dvh bg-[var(--lp-bg)] text-[var(--lp-ink)]">
+                <LandingNav activePath="/" />
 
-            <div className="flex min-h-screen flex-col items-center bg-[#FDFDFC] p-6 text-[#1b1b18] lg:justify-center lg:p-8 dark:bg-[#0a0a0a]">
-                <div className="flex w-full items-center justify-center opacity-100 transition-opacity duration-750 lg:grow starting:opacity-0">
-                    <main className="group flex w-full max-w-[335px] flex-col-reverse rounded-lg shadow-[0px_1px_2px_rgba(0,0,0,0.04),0px_12px_32px_-12px_rgba(0,0,0,0.1)] lg:max-w-4xl lg:flex-row dark:shadow-none">
-                        <div className="relative z-10 flex-1 rounded-br-lg rounded-bl-lg bg-white p-6 pb-6 text-[13px] leading-[20px] shadow-[inset_0px_0px_0px_1px_rgba(26,26,0,0.16)] lg:rounded-tl-lg lg:rounded-br-none lg:px-20 lg:pt-14 lg:pb-10 dark:bg-[#161615] dark:text-[#EDEDEC] dark:shadow-[inset_0px_0px_0px_1px_#fffaed2d]">
-                            <LaravelWordmark className="mb-6 h-[18px] w-auto text-zinc-900 dark:text-[#EDEDEC]" />
-
-                            <h1 className="mb-1 font-medium">Let&apos;s get started</h1>
-                            <p className="mb-2 text-[#706f6c] dark:text-[#A1A09A]">
-                                With so many options available to you,
-                                <br /> we suggest you start with the following:
+                <main id="beranda">
+                    {/* 2. Hero & 3 Signature Pastel Cards */}
+                    <section className="mx-auto max-w-[1120px] px-5 pb-20 pt-14 sm:px-6 sm:pt-20 lg:pb-28 lg:pt-24">
+                        <div className="mx-auto max-w-[740px] text-center">
+                            <h1 className="font-[family-name:var(--font-display)] text-[clamp(44px,6.2vw,68px)] font-normal leading-[1.04] tracking-[-0.02em] text-[var(--lp-ink)]">
+                                Portal pendaftaran untuk
+                                <br />
+                                event-mu sendiri.
+                            </h1>
+                            <p className="mx-auto mt-5 max-w-[54ch] text-[16px] leading-[1.6] text-[var(--lp-muted)] sm:text-[17px]">
+                                Pasang logo, warna, dan alamat acaramu sendiri, lalu kelola kuota,
+                                bukti bayar, dokumen, dan check-in QR di satu tempat.
                             </p>
-
-                            <ul className="mb-4 flex flex-col lg:mb-6">
-                                <li className="relative flex items-center gap-4 py-2 before:absolute before:top-1/2 before:bottom-0 before:left-[0.4rem] before:border-l before:border-[#e3e3e0] dark:before:border-[#3E3E3A]">
-                                    <TimelineDot />
-                                    <span>
-                                        Read the
-                                        <a
-                                            href="https://laravel.com/rust/docs"
-                                            target="_blank"
-                                            rel="noreferrer"
-                                            className="ml-1 inline-flex items-center space-x-1 font-medium text-zinc-900 underline underline-offset-4 hover:text-black dark:text-[#EDEDEC] dark:hover:text-white"
-                                        >
-                                            <span>Documentation</span>
-                                            <ArrowIcon />
-                                        </a>
+                            <div className="mt-8 flex justify-center">
+                                <Link
+                                    href={ctaHref}
+                                    className="inline-flex min-h-[48px] items-center gap-3 rounded-full bg-[var(--lp-cta-light-bg)] py-1.5 pl-1.5 pr-6 text-[14px] font-medium text-[var(--lp-cta-light-fg)] transition-[opacity,transform] duration-[180ms] ease-[var(--ease-smooth)] hover:opacity-90 active:scale-[0.98]"
+                                >
+                                    <span className="inline-flex h-9 w-9 items-center justify-center rounded-full bg-[var(--lp-cta-dark-bg)] text-[var(--lp-cta-dark-fg)]">
+                                        <PillArrow />
                                     </span>
-                                </li>
-                                <li className="relative flex items-center gap-4 py-2 before:absolute before:top-0 before:bottom-1/2 before:left-[0.4rem] before:border-l before:border-[#e3e3e0] dark:before:border-[#3E3E3A]">
-                                    <TimelineDot />
-                                    <span>
-                                        Explore
-                                        <a
-                                            href="https://laravel.com/rust"
-                                            target="_blank"
-                                            rel="noreferrer"
-                                            className="ml-1 inline-flex items-center space-x-1 font-medium text-zinc-900 underline underline-offset-4 hover:text-black dark:text-[#EDEDEC] dark:hover:text-white"
-                                        >
-                                            <span>Laravel Rust</span>
-                                            <ArrowIcon />
-                                        </a>
-                                    </span>
-                                </li>
-                            </ul>
+                                    <span>Buat Event Sekarang</span>
+                                </Link>
+                            </div>
+                        </div>
 
-                            <ul className="flex gap-3 text-sm leading-normal">
-                                <li>
-                                    <a
-                                        href="https://cloud.laravel.com"
-                                        target="_blank"
-                                        rel="noreferrer"
-                                        className="inline-block rounded-sm border border-black bg-[#1b1b18] px-5 py-1.5 text-sm leading-normal text-white hover:border-black hover:bg-black dark:border-[#eeeeec] dark:bg-[#eeeeec] dark:text-[#1C1C1A] dark:hover:border-white dark:hover:bg-white"
+                        <div className="mt-12 grid grid-cols-1 gap-4 md:grid-cols-2 lg:mt-16 lg:grid-cols-3">
+                            {HERO_CARDS.map((card, index) => {
+                                const Illustration = card.Illustration;
+                                return (
+                                    <Reveal key={card.id} delayIndex={index}>
+                                        <article
+                                            className={`group flex h-full flex-col justify-between rounded-[16px] p-7 text-[var(--lp-ink-pastel)] ${card.bg}`}
+                                        >
+                                            <div>
+                                                <div className="flex items-start justify-between gap-4">
+                                                    <Illustration />
+                                                    <PlayfulEyes />
+                                                </div>
+
+                                                <div className="mt-5">
+                                                    <span className="inline-flex items-center rounded-full border border-[var(--lp-ink-pastel)] px-3 py-1 text-[12px] font-medium leading-none">
+                                                        {card.tag}
+                                                    </span>
+                                                    <h2 className="mt-4 font-[family-name:var(--font-display)] text-[30px] font-normal italic leading-[1.1] tracking-[-0.01em] text-[var(--lp-ink-pastel)]">
+                                                        {card.title}
+                                                    </h2>
+                                                    <p className="mt-2.5 text-[15px] leading-[1.55] text-[var(--lp-ink-pastel)]/90">
+                                                        {card.desc}
+                                                    </p>
+                                                </div>
+                                            </div>
+
+                                            <div className="mt-8">
+                                                <button
+                                                    type="button"
+                                                    onClick={() => selectShowcase(card.id)}
+                                                    className="inline-flex min-h-[46px] items-center gap-3 rounded-full bg-[var(--lp-cta-dark-bg)] py-1.5 pl-1.5 pr-5 text-[14px] font-medium text-[var(--lp-cta-dark-fg)] transition-[opacity,transform] duration-[180ms] ease-[var(--ease-smooth)] hover:opacity-90 active:scale-[0.98]"
+                                                >
+                                                    <span className="inline-flex h-[34px] w-[34px] items-center justify-center rounded-full bg-[var(--lp-cta-light-bg)] text-[var(--lp-cta-light-fg)]">
+                                                        <PillArrow />
+                                                    </span>
+                                                    <span>{card.cta}</span>
+                                                </button>
+                                            </div>
+                                        </article>
+                                    </Reveal>
+                                );
+                            })}
+                        </div>
+                    </section>
+
+                    {/* 3. Pratinjau Portal Hidup (Crossfade 800ms / 4 detik) */}
+                    <section
+                        id="contoh-portal"
+                        className="scroll-mt-24 border-t border-[var(--lp-border)] py-20 lg:py-28"
+                    >
+                        <div className="mx-auto max-w-[1120px] px-5 sm:px-6">
+                            <Reveal>
+                                <p
+                                    className="font-[family-name:var(--font-mono)] text-[12px] font-medium tracking-[0.06em] transition-colors duration-[800ms]"
+                                    style={{ color: currentIdentity.accent }}
+                                >
+                                    SATU SISTEM, IDENTITAS SENDIRI
+                                </p>
+                                <h2 className="mt-3 max-w-[20ch] font-[family-name:var(--font-display)] text-[clamp(34px,4.6vw,50px)] font-normal leading-[1.08] tracking-[-0.02em] text-[var(--lp-ink)]">
+                                    Setiap event tampil dengan alamat dan warna sendiri.
+                                </h2>
+                            </Reveal>
+
+                            <div className="mt-10 overflow-hidden rounded-[16px] border border-[var(--lp-border-soft)] bg-[var(--lp-surface)]">
+                                {/* Browser chrome */}
+                                <div className="flex items-center justify-between gap-4 border-b border-[var(--lp-border)] px-4 py-3.5 sm:px-6">
+                                    <div className="flex items-center gap-2" aria-hidden="true">
+                                        <span className="h-2.5 w-2.5 rounded-full bg-[#2F323B]" />
+                                        <span className="h-2.5 w-2.5 rounded-full bg-[#2F323B]" />
+                                        <span className="h-2.5 w-2.5 rounded-full bg-[#2F323B]" />
+                                    </div>
+                                    <div className="relative grid min-w-0 flex-1 max-w-[280px] place-items-center rounded-md border border-[var(--lp-border)] bg-[var(--lp-bg)] px-3 py-1.5 text-center">
+                                        {PORTAL_IDENTITIES.map((item, idx) => (
+                                            <span
+                                                key={item.id}
+                                                aria-hidden={idx !== activeIdx}
+                                                className={`col-start-1 row-start-1 truncate font-[family-name:var(--font-mono)] text-[12px] text-[var(--lp-muted)] transition-opacity duration-[800ms] ease-[var(--ease-smooth)] motion-reduce:transition-none ${
+                                                    idx === activeIdx ? 'opacity-100' : 'opacity-0'
+                                                }`}
+                                            >
+                                                {item.address}
+                                            </span>
+                                        ))}
+                                    </div>
+                                    <span className="hidden text-[12px] text-[var(--lp-nav-muted)] sm:inline">
+                                        Contoh portal
+                                    </span>
+                                </div>
+
+                                {/* Crossfading Portal Interior */}
+                                <div className="relative grid">
+                                    {PORTAL_IDENTITIES.map((item, idx) => {
+                                        const isActive = idx === activeIdx;
+                                        return (
+                                            <div
+                                                key={item.id}
+                                                aria-hidden={!isActive}
+                                                className={`col-start-1 row-start-1 transition-opacity duration-[800ms] ease-[var(--ease-smooth)] motion-reduce:transition-none ${
+                                                    isActive
+                                                        ? 'pointer-events-auto opacity-100'
+                                                        : 'pointer-events-none opacity-0'
+                                                }`}
+                                            >
+                                                <div className="flex flex-wrap items-center justify-between gap-4 border-b border-[var(--lp-border)] px-5 py-4 sm:px-8">
+                                                    <div className="flex min-w-0 items-center gap-3">
+                                                        <span
+                                                            className="h-6 w-6 shrink-0 rounded-[6px]"
+                                                            style={{ backgroundColor: item.accent }}
+                                                            aria-hidden="true"
+                                                        />
+                                                        <span className="truncate text-[16px] font-semibold text-[var(--lp-ink)]">
+                                                            {item.name}
+                                                        </span>
+                                                    </div>
+                                                    <div className="hidden items-center gap-6 text-[14px] text-[var(--lp-muted)] md:flex">
+                                                        <span>Kategori</span>
+                                                        <span>Linimasa</span>
+                                                        <span>Dokumen</span>
+                                                    </div>
+                                                    <span
+                                                        className="inline-flex h-9 shrink-0 items-center rounded-[8px] px-4 text-[13px] font-medium text-[var(--lp-ink-pastel)]"
+                                                        style={{ backgroundColor: item.accent }}
+                                                    >
+                                                        {item.cta}
+                                                    </span>
+                                                </div>
+
+                                                <div className="grid gap-8 p-5 sm:p-8 lg:grid-cols-[1.05fr_1fr] lg:items-center">
+                                                    <div className="min-w-0">
+                                                        <span
+                                                            className="inline-flex rounded-full border px-3 py-1 text-[12px] font-medium"
+                                                            style={{
+                                                                borderColor: item.accent,
+                                                                color: item.accent,
+                                                            }}
+                                                        >
+                                                            {item.meta}
+                                                        </span>
+                                                        <h3 className="mt-4 font-[family-name:var(--font-display)] text-[34px] font-normal leading-[1.08] tracking-[-0.015em] text-[var(--lp-ink)]">
+                                                            {item.name}
+                                                        </h3>
+                                                        <p className="mt-2.5 max-w-[46ch] text-[15px] leading-[1.6] text-[var(--lp-muted)]">
+                                                            {item.tagline}
+                                                        </p>
+                                                        <p className="mt-4 font-[family-name:var(--font-mono)] text-[12px] text-[var(--lp-nav-muted)]">
+                                                            {item.schedule}
+                                                        </p>
+                                                    </div>
+
+                                                    <div className="space-y-3">
+                                                        {item.categories.map((cat) => (
+                                                            <div
+                                                                key={cat.name}
+                                                                className="flex flex-wrap items-center justify-between gap-3 rounded-[12px] border border-[var(--lp-border-soft)] bg-[var(--lp-bg)] px-4 py-4"
+                                                            >
+                                                                <div className="min-w-0">
+                                                                    <p className="text-[14px] font-semibold text-[var(--lp-ink)]">
+                                                                        {cat.name}
+                                                                    </p>
+                                                                    <p className="mt-1 text-[12px] text-[var(--lp-muted)]">
+                                                                        {cat.detail}
+                                                                    </p>
+                                                                </div>
+                                                                <div className="shrink-0 text-right">
+                                                                    <p
+                                                                        className="font-[family-name:var(--font-mono)] text-[14px] font-medium"
+                                                                        style={{ color: item.accent }}
+                                                                    >
+                                                                        {cat.price}
+                                                                    </p>
+                                                                    <p className="mt-1 text-[12px] text-[var(--lp-muted)]">
+                                                                        {cat.remaining}
+                                                                    </p>
+                                                                </div>
+                                                            </div>
+                                                        ))}
+                                                    </div>
+                                                </div>
+                                            </div>
+                                        );
+                                    })}
+                                </div>
+                            </div>
+
+                            <div className="mt-5 flex flex-wrap items-center justify-between gap-4">
+                                <p className="text-[14px] text-[var(--lp-muted)]">
+                                    Identitas aktif (otomatis berganti tiap 4 detik):{' '}
+                                    <span className="font-medium text-[var(--lp-ink)]">
+                                        {currentIdentity.kind}
+                                    </span>
+                                </p>
+
+                                <div className="flex items-center gap-2">
+                                    <div
+                                        className="flex items-center"
+                                        role="group"
+                                        aria-label="Pilih identitas portal"
                                     >
-                                        Deploy now
-                                    </a>
-                                </li>
-                            </ul>
+                                        {PORTAL_IDENTITIES.map((item, idx) => {
+                                            const active = idx === activeIdx;
+                                            return (
+                                                <button
+                                                    key={item.id}
+                                                    type="button"
+                                                    onClick={() => setActiveIdx(idx)}
+                                                    aria-pressed={active}
+                                                    aria-label={`Tampilkan contoh ${item.kind}: ${item.name}`}
+                                                    className="inline-flex h-11 w-11 items-center justify-center rounded-full transition-colors duration-[180ms] hover:bg-[var(--lp-surface)]"
+                                                >
+                                                    <span
+                                                        className={`block h-2 rounded-full transition-all duration-300 ${
+                                                            active
+                                                                ? 'w-6'
+                                                                : 'w-2 bg-[#4A4E5A]'
+                                                        }`}
+                                                        style={
+                                                            active
+                                                                ? { backgroundColor: item.accent }
+                                                                : undefined
+                                                        }
+                                                    />
+                                                </button>
+                                            );
+                                        })}
+                                    </div>
 
-                            <p className="mt-6 text-[#706f6c] lg:mt-8 dark:text-[#A1A09A]">
-                                Laravel Rust v{laravelVersion}
-                            </p>
+                                    <button
+                                        type="button"
+                                        onClick={() => setPaused((prev) => !prev)}
+                                        aria-pressed={paused}
+                                        className="inline-flex min-h-[44px] items-center rounded-full border border-[var(--lp-border-soft)] bg-[var(--lp-surface)] px-4 text-[14px] font-medium text-[var(--lp-ink)] transition-colors duration-[180ms] hover:bg-[var(--lp-nav-active)]"
+                                    >
+                                        {paused ? 'Lanjut' : 'Jeda'}
+                                    </button>
+                                </div>
+                            </div>
                         </div>
+                    </section>
 
-                        <div className="relative -mb-px aspect-[335/364] w-full shrink-0 overflow-hidden rounded-t-lg lg:mb-0 lg:-ml-px lg:aspect-auto lg:w-[438px] lg:rounded-t-none lg:rounded-r-lg">
-                            <RustArtwork />
-                            <div className="pointer-events-none absolute inset-x-0 bottom-0 z-20 h-14 bg-gradient-to-t from-black/35 via-black/10 to-transparent lg:inset-x-auto lg:inset-y-0 lg:left-0 lg:h-auto lg:w-16 lg:bg-gradient-to-r" />
-                            <div className="pointer-events-none absolute inset-0 z-20 rounded-t-lg shadow-[inset_0px_0px_0px_1px_rgba(26,26,0,0.16),inset_0px_0px_32px_rgba(0,0,0,0.28)] lg:rounded-t-none lg:rounded-r-lg dark:shadow-[inset_0px_0px_0px_1px_#fffaed2d,inset_0px_0px_32px_rgba(0,0,0,0.35)]" />
+                    {/* 4. Dua Sisi */}
+                    <section
+                        id="dua-sisi"
+                        className="scroll-mt-24 border-t border-[var(--lp-border)] py-20 lg:py-28"
+                    >
+                        <div className="mx-auto max-w-[1120px] px-5 sm:px-6">
+                            <Reveal>
+                                <p className="font-[family-name:var(--font-mono)] text-[12px] font-medium tracking-[0.06em] text-[var(--lp-mint)]">
+                                    DUA SISI
+                                </p>
+                                <h2 className="mt-3 max-w-[22ch] font-[family-name:var(--font-display)] text-[clamp(34px,4.6vw,50px)] font-normal leading-[1.08] tracking-[-0.02em] text-[var(--lp-ink)]">
+                                    Rumah bagi peserta. Ruang kendali bagi panitia.
+                                </h2>
+                            </Reveal>
+
+                            <div className="mt-12 grid grid-cols-1 gap-6 lg:grid-cols-2">
+                                <Reveal delayIndex={0}>
+                                    <div className="flex h-full min-w-0 flex-col justify-between rounded-[16px] border border-[var(--lp-border-soft)] bg-[var(--lp-surface)] p-6 sm:p-8">
+                                        <div>
+                                            <p className="font-[family-name:var(--font-mono)] text-[12px] text-[var(--lp-lavender)]">
+                                                Dilihat peserta
+                                            </p>
+                                            <h3 className="mt-2 font-[family-name:var(--font-display)] text-[32px] font-normal leading-[1.1] text-[var(--lp-ink)]">
+                                                Portal pendaftaran acaramu
+                                            </h3>
+                                            <p className="mt-3 max-w-[48ch] text-[15px] leading-[1.6] text-[var(--lp-muted)]">
+                                                Peserta mendaftar di alamat acaramu tanpa melihat
+                                                daftar event lain. Semua jadwal, rulebook, dan tiket
+                                                QR berada di satu tempat.
+                                            </p>
+                                        </div>
+
+                                        <div className="mt-8 rounded-[12px] border border-[var(--lp-border)] bg-[var(--lp-bg)] p-4 sm:p-5">
+                                            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--lp-border)] pb-3">
+                                                <span className="min-w-0 truncate font-[family-name:var(--font-mono)] text-[12px] text-[var(--lp-muted)]">
+                                                    arkadia.ranavault.com
+                                                </span>
+                                                <span className="shrink-0 font-[family-name:var(--font-mono)] text-[12px] text-[var(--lp-mint)]">
+                                                    HTTPS aktif
+                                                </span>
+                                            </div>
+                                            <dl className="mt-4 space-y-3 text-[14px]">
+                                                <div className="flex items-center justify-between gap-3">
+                                                    <dt className="text-[var(--lp-ink)]">
+                                                        Tenggat &amp; gelombang
+                                                    </dt>
+                                                    <dd className="font-[family-name:var(--font-mono)] text-[12px] text-[var(--lp-muted)]">
+                                                        Tersinkron
+                                                    </dd>
+                                                </div>
+                                                <div className="flex items-center justify-between gap-3">
+                                                    <dt className="text-[var(--lp-ink)]">
+                                                        Rulebook &amp; dokumen
+                                                    </dt>
+                                                    <dd className="font-[family-name:var(--font-mono)] text-[12px] text-[var(--lp-muted)]">
+                                                        Berversi PDF
+                                                    </dd>
+                                                </div>
+                                            </dl>
+                                        </div>
+                                    </div>
+                                </Reveal>
+
+                                <Reveal delayIndex={1}>
+                                    <div className="flex h-full min-w-0 flex-col justify-between rounded-[16px] border border-[var(--lp-border-soft)] bg-[var(--lp-surface)] p-6 sm:p-8">
+                                        <div>
+                                            <p className="font-[family-name:var(--font-mono)] text-[12px] text-[var(--lp-yellow)]">
+                                                Dipakai panitia
+                                            </p>
+                                            <h3 className="mt-2 font-[family-name:var(--font-display)] text-[32px] font-normal leading-[1.1] text-[var(--lp-ink)]">
+                                                Dashboard khusus event
+                                            </h3>
+                                            <p className="mt-3 max-w-[48ch] text-[15px] leading-[1.6] text-[var(--lp-muted)]">
+                                                Kelola kategori, gelombang harga, verifikasi bukti
+                                                bayar privat, dan pemindaian QR hari H bersama tim
+                                                panitia dengan peran terpisah.
+                                            </p>
+                                        </div>
+
+                                        <div className="mt-8 rounded-[12px] border border-[var(--lp-border)] bg-[var(--lp-bg)] p-4 sm:p-5">
+                                            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--lp-border)] pb-3">
+                                                <span className="min-w-0 truncate font-[family-name:var(--font-mono)] text-[12px] text-[var(--lp-muted)]">
+                                                    ranavault.com/dashboard
+                                                </span>
+                                                <span className="shrink-0 font-[family-name:var(--font-mono)] text-[12px] text-[var(--lp-mint)]">
+                                                    Terbit
+                                                </span>
+                                            </div>
+                                            <dl className="mt-4 space-y-3 text-[14px]">
+                                                <div className="flex items-center justify-between gap-3">
+                                                    <dt className="text-[var(--lp-ink)]">
+                                                        Bukti bayar menunggu
+                                                    </dt>
+                                                    <dd className="font-[family-name:var(--font-mono)] text-[12px] text-[var(--lp-yellow)]">
+                                                        6 berkas
+                                                    </dd>
+                                                </div>
+                                                <div className="flex items-center justify-between gap-3">
+                                                    <dt className="text-[var(--lp-ink)]">
+                                                        Kuota tim terisi
+                                                    </dt>
+                                                    <dd className="font-[family-name:var(--font-mono)] text-[12px] text-[var(--lp-ink)]">
+                                                        74 / 120 tim
+                                                    </dd>
+                                                </div>
+                                            </dl>
+                                        </div>
+                                    </div>
+                                </Reveal>
+                            </div>
                         </div>
-                    </main>
-                </div>
+                    </section>
+
+                    {/* 5. Tiga Langkah */}
+                    <section
+                        id="cara-kerja"
+                        className="scroll-mt-24 border-t border-[var(--lp-border)] py-20 lg:py-28"
+                    >
+                        <div className="mx-auto max-w-[1120px] px-5 sm:px-6">
+                            <Reveal>
+                                <h2 className="max-w-[18ch] font-[family-name:var(--font-display)] text-[clamp(34px,4.6vw,50px)] font-normal leading-[1.08] tracking-[-0.02em] text-[var(--lp-ink)]">
+                                    Dari draf hingga siap menerima pendaftar.
+                                </h2>
+                            </Reveal>
+
+                            <ol className="mt-12 grid grid-cols-1 gap-8 md:grid-cols-3 lg:gap-12">
+                                {STEPS.map((step, idx) => (
+                                    <li key={step.number}>
+                                        <Reveal delayIndex={idx}>
+                                            <div className="border-t border-[var(--lp-border-soft)] pt-6">
+                                                <span
+                                                    className={`font-[family-name:var(--font-display)] text-[44px] leading-none ${step.color}`}
+                                                >
+                                                    {step.number}
+                                                </span>
+                                                <h3 className="mt-4 text-[20px] font-semibold tracking-[-0.015em] text-[var(--lp-ink)]">
+                                                    {step.title}
+                                                </h3>
+                                                <p className="mt-2.5 max-w-[34ch] text-[15px] leading-[1.6] text-[var(--lp-muted)]">
+                                                    {step.desc}
+                                                </p>
+                                            </div>
+                                        </Reveal>
+                                    </li>
+                                ))}
+                            </ol>
+                        </div>
+                    </section>
+
+                    {/* 6. Harga */}
+                    <section
+                        id="harga"
+                        className="scroll-mt-24 border-t border-[var(--lp-border)] py-20 lg:py-28"
+                    >
+                        <div className="mx-auto max-w-[1120px] px-5 sm:px-6">
+                            <Reveal>
+                                <p className="font-[family-name:var(--font-mono)] text-[12px] font-medium tracking-[0.06em] text-[var(--lp-yellow)]">
+                                    HARGA
+                                </p>
+                                <h2 className="mt-3 font-[family-name:var(--font-display)] text-[clamp(34px,4.6vw,50px)] font-normal leading-[1.08] tracking-[-0.02em] text-[var(--lp-ink)]">
+                                    Harga jelas, tanpa potongan uang pendaftaran.
+                                </h2>
+                                <p className="mt-3 max-w-[60ch] text-[16px] leading-[1.6] text-[var(--lp-muted)]">
+                                    Coba seluruh fitur gratis selama berstatus draf. Bayar paket
+                                    hanya saat menerbitkan portal.
+                                </p>
+                            </Reveal>
+
+                            <div className="mt-12 grid grid-cols-1 gap-4 lg:grid-cols-3">
+                                {PLANS.map((plan, idx) => (
+                                    <Reveal key={plan.name} delayIndex={idx}>
+                                        <div
+                                            className={`flex h-full flex-col justify-between rounded-[16px] p-7 ${
+                                                plan.highlighted
+                                                    ? 'bg-[var(--lp-lavender)] text-[var(--lp-ink-pastel)]'
+                                                    : 'border border-[var(--lp-border-soft)] bg-[var(--lp-surface)] text-[var(--lp-ink)]'
+                                            }`}
+                                        >
+                                            <div>
+                                                <p
+                                                    className={`text-[14px] font-medium ${
+                                                        plan.highlighted
+                                                            ? 'text-[var(--lp-ink-pastel)]'
+                                                            : 'text-[var(--lp-muted)]'
+                                                    }`}
+                                                >
+                                                    {plan.name}
+                                                </p>
+                                                <p className="mt-2 font-[family-name:var(--font-display)] text-[48px] font-normal leading-none tracking-[-0.02em]">
+                                                    {plan.price}
+                                                </p>
+                                                <p className="mt-3 text-[14px] font-medium">
+                                                    {plan.limit}
+                                                </p>
+                                                <ul
+                                                    className={`mt-6 space-y-2.5 border-t pt-6 text-[14px] leading-[1.55] ${
+                                                        plan.highlighted
+                                                            ? 'border-[var(--lp-lavender-divider)] text-[var(--lp-ink-pastel)]/90'
+                                                            : 'border-[var(--lp-border-soft)] text-[var(--lp-muted)]'
+                                                    }`}
+                                                >
+                                                    {plan.features.map((feat) => (
+                                                        <li key={feat}>· {feat}</li>
+                                                    ))}
+                                                </ul>
+                                            </div>
+
+                                            <div className="mt-8">
+                                                <Link
+                                                    href={ctaHref}
+                                                    className={`inline-flex min-h-[44px] items-center gap-3 rounded-full py-1.5 pl-1.5 pr-5 text-[14px] font-medium transition-[opacity,transform] duration-[180ms] ease-[var(--ease-smooth)] hover:opacity-90 active:scale-[0.98] ${
+                                                        plan.highlighted
+                                                            ? 'bg-[var(--lp-cta-dark-bg)] text-[var(--lp-cta-dark-fg)]'
+                                                            : 'bg-[var(--lp-cta-light-bg)] text-[var(--lp-cta-light-fg)]'
+                                                    }`}
+                                                >
+                                                    <span
+                                                        className={`inline-flex h-8 w-8 items-center justify-center rounded-full ${
+                                                            plan.highlighted
+                                                                ? 'bg-[var(--lp-cta-light-bg)] text-[var(--lp-cta-light-fg)]'
+                                                                : 'bg-[var(--lp-cta-dark-bg)] text-[var(--lp-cta-dark-fg)]'
+                                                        }`}
+                                                    >
+                                                        <PillArrow />
+                                                    </span>
+                                                    <span>{plan.cta}</span>
+                                                </Link>
+                                            </div>
+                                        </div>
+                                    </Reveal>
+                                ))}
+                            </div>
+                        </div>
+                    </section>
+
+                    {/* 7. Tanya Jawab */}
+                    <section
+                        id="tanya-jawab"
+                        className="scroll-mt-24 border-t border-[var(--lp-border)] py-20 lg:py-28"
+                    >
+                        <div className="mx-auto grid max-w-[1120px] grid-cols-1 gap-10 px-5 sm:px-6 lg:grid-cols-[0.8fr_1.2fr] lg:gap-16">
+                            <Reveal>
+                                <h2 className="max-w-[14ch] font-[family-name:var(--font-display)] text-[clamp(34px,4.4vw,46px)] font-normal leading-[1.08] tracking-[-0.02em] text-[var(--lp-ink)]">
+                                    Pertanyaan yang sering ditanyakan.
+                                </h2>
+                            </Reveal>
+
+                            <div className="divide-y divide-[var(--lp-border)] border-y border-[var(--lp-border)]">
+                                {FAQS.map((item, idx) => {
+                                    const isOpen = openFaq === idx;
+                                    return (
+                                        <div key={item.q}>
+                                            <button
+                                                type="button"
+                                                onClick={() => setOpenFaq(isOpen ? null : idx)}
+                                                aria-expanded={isOpen}
+                                                className="flex min-h-[60px] w-full items-center justify-between gap-4 py-5 text-left text-[17px] font-medium text-[var(--lp-ink)] transition-colors duration-[180ms] hover:text-[var(--lp-lavender)]"
+                                            >
+                                                <span>{item.q}</span>
+                                                <span
+                                                    aria-hidden="true"
+                                                    className="shrink-0 font-[family-name:var(--font-mono)] text-[18px] text-[var(--lp-muted)]"
+                                                >
+                                                    {isOpen ? '-' : '+'}
+                                                </span>
+                                            </button>
+                                            {isOpen ? (
+                                                <p className="pb-6 pr-8 text-[15px] leading-[1.6] text-[var(--lp-muted)]">
+                                                    {item.a}
+                                                </p>
+                                            ) : null}
+                                        </div>
+                                    );
+                                })}
+                            </div>
+                        </div>
+                    </section>
+
+                    {/* 8. Ajakan Penutup */}
+                    <section className="mx-auto max-w-[1120px] px-5 pb-20 sm:px-6 lg:pb-24">
+                        <Reveal>
+                            <div className="rounded-[20px] border border-[var(--lp-border-soft)] bg-[var(--lp-surface)] px-6 py-16 text-center sm:px-10 sm:py-20">
+                                <h2 className="mx-auto max-w-[18ch] font-[family-name:var(--font-display)] text-[clamp(36px,5vw,56px)] font-normal leading-[1.06] tracking-[-0.02em] text-[var(--lp-ink)]">
+                                    Siapkan portal untuk event berikutnya.
+                                </h2>
+                                <p className="mx-auto mt-4 max-w-[54ch] text-[16px] leading-[1.6] text-[var(--lp-muted)]">
+                                    Mulai dari draf gratis, pratinjau di layar HP, dan terbitkan
+                                    ketika panitia siap.
+                                </p>
+                                <div className="mt-8 flex justify-center">
+                                    <Link
+                                        href={ctaHref}
+                                        className="inline-flex min-h-[48px] items-center gap-3 rounded-full bg-[var(--lp-cta-light-bg)] py-1.5 pl-1.5 pr-6 text-[14px] font-medium text-[var(--lp-cta-light-fg)] transition-[opacity,transform] duration-[180ms] ease-[var(--ease-smooth)] hover:opacity-90 active:scale-[0.98]"
+                                    >
+                                        <span className="inline-flex h-9 w-9 items-center justify-center rounded-full bg-[var(--lp-cta-dark-bg)] text-[var(--lp-cta-dark-fg)]">
+                                            <PillArrow />
+                                        </span>
+                                        <span>Buat Event Sekarang</span>
+                                    </Link>
+                                </div>
+                            </div>
+                        </Reveal>
+                    </section>
+                </main>
+
+                <LandingFooter />
             </div>
         </>
-    );
-}
-
-function TimelineDot() {
-    return (
-        <span className="relative bg-white py-1 dark:bg-[#161615]">
-            <span className="flex h-3.5 w-3.5 items-center justify-center rounded-full border border-[#e3e3e0] bg-[#FDFDFC] shadow-[0px_0px_1px_0px_rgba(0,0,0,0.03),0px_1px_2px_0px_rgba(0,0,0,0.06)] dark:border-[#3E3E3A] dark:bg-[#161615]">
-                <span className="h-1.5 w-1.5 rounded-full bg-[#dbdbd7] dark:bg-[#3E3E3A]" />
-            </span>
-        </span>
-    );
-}
-
-function ArrowIcon() {
-    return (
-        <svg
-            width="10"
-            height="11"
-            viewBox="0 0 10 11"
-            fill="none"
-            xmlns="http://www.w3.org/2000/svg"
-            className="h-2.5 w-2.5"
-        >
-            <path d="M7.70833 6.95834V2.79167H3.54167M2.5 8L7.5 3.00001" stroke="currentColor" strokeLinecap="square" />
-        </svg>
-    );
-}
-
-function LaravelWordmark({ className }: { className?: string }) {
-    return (
-        <svg
-            viewBox="0 0 438 104"
-            fill="none"
-            xmlns="http://www.w3.org/2000/svg"
-            aria-label="Laravel"
-            className={className}
-        >
-            <path d="M17.2036 -3H0V102.197H49.5189V86.7187H17.2036V-3Z" fill="currentColor" />
-            <path
-                d="M110.256 41.6337C108.061 38.1275 104.945 35.3731 100.905 33.3681C96.8667 31.3647 92.8016 30.3618 88.7131 30.3618C83.4247 30.3618 78.5885 31.3389 74.201 33.2923C69.8111 35.2456 66.0474 37.928 62.9059 41.3333C59.7643 44.7401 57.3198 48.6726 55.5754 53.1293C53.8287 57.589 52.9572 62.274 52.9572 67.1813C52.9572 72.1925 53.8287 76.8995 55.5754 81.3069C57.3191 85.7173 59.7636 89.6241 62.9059 93.0293C66.0474 96.4361 69.8119 99.1155 74.201 101.069C78.5885 103.022 83.4247 103.999 88.7131 103.999C92.8016 103.999 96.8667 102.997 100.905 100.994C104.945 98.9911 108.061 96.2359 110.256 92.7282V102.195H126.563V32.1642H110.256V41.6337ZM108.76 75.7472C107.762 78.4531 106.366 80.8078 104.572 82.8112C102.776 84.8161 100.606 86.4183 98.0637 87.6206C95.5202 88.823 92.7004 89.4238 89.6103 89.4238C86.5178 89.4238 83.7252 88.823 81.2324 87.6206C78.7388 86.4183 76.5949 84.8161 74.7998 82.8112C73.004 80.8078 71.6319 78.4531 70.6856 75.7472C69.7356 73.0421 69.2644 70.1868 69.2644 67.1821C69.2644 64.1758 69.7356 61.3205 70.6856 58.6154C71.6319 55.9102 73.004 53.5571 74.7998 51.5522C76.5949 49.5495 78.738 47.9451 81.2324 46.7427C83.7252 45.5404 86.5178 44.9396 89.6103 44.9396C92.7012 44.9396 95.5202 45.5404 98.0637 46.7427C100.606 47.9451 102.776 49.5487 104.572 51.5522C106.367 53.5571 107.762 55.9102 108.76 58.6154C109.756 61.3205 110.256 64.1758 110.256 67.1821C110.256 70.1868 109.756 73.0421 108.76 75.7472Z"
-                fill="currentColor"
-            />
-            <path
-                d="M242.805 41.6337C240.611 38.1275 237.494 35.3731 233.455 33.3681C229.416 31.3647 225.351 30.3618 221.262 30.3618C215.974 30.3618 211.138 31.3389 206.75 33.2923C202.36 35.2456 198.597 37.928 195.455 41.3333C192.314 44.7401 189.869 48.6726 188.125 53.1293C186.378 57.589 185.507 62.274 185.507 67.1813C185.507 72.1925 186.378 76.8995 188.125 81.3069C189.868 85.7173 192.313 89.6241 195.455 93.0293C198.597 96.4361 202.361 99.1155 206.75 101.069C211.138 103.022 215.974 103.999 221.262 103.999C225.351 103.999 229.416 102.997 233.455 100.994C237.494 98.9911 240.611 96.2359 242.805 92.7282V102.195H259.112V32.1642H242.805V41.6337ZM241.31 75.7472C240.312 78.4531 238.916 80.8078 237.122 82.8112C235.326 84.8161 233.156 86.4183 230.614 87.6206C228.07 88.823 225.251 89.4238 222.16 89.4238C219.068 89.4238 216.275 88.823 213.782 87.6206C211.289 86.4183 209.145 84.8161 207.35 82.8112C205.554 80.8078 204.182 78.4531 203.236 75.7472C202.286 73.0421 201.814 70.1868 201.814 67.1821C201.814 64.1758 202.286 61.3205 203.236 58.6154C204.182 55.9102 205.554 53.5571 207.35 51.5522C209.145 49.5495 211.288 47.9451 213.782 46.7427C216.275 45.5404 219.068 44.9396 222.16 44.9396C225.251 44.9396 228.07 45.5404 230.614 46.7427C233.156 47.9451 235.326 49.5487 237.122 51.5522C238.917 53.5571 240.312 55.9102 241.31 58.6154C242.306 61.3205 242.806 64.1758 242.806 67.1821C242.805 70.1868 242.305 73.0421 241.31 75.7472Z"
-                fill="currentColor"
-            />
-            <path d="M438 -3H421.694V102.197H438V-3Z" fill="currentColor" />
-            <path d="M139.43 102.197H155.735V48.2834H183.712V32.1665H139.43V102.197Z" fill="currentColor" />
-            <path
-                d="M324.49 32.1665L303.995 85.794L283.498 32.1665H266.983L293.748 102.197H314.242L341.006 32.1665H324.49Z"
-                fill="currentColor"
-            />
-            <path
-                d="M376.571 30.3656C356.603 30.3656 340.797 46.8497 340.797 67.1828C340.797 89.6597 356.094 104 378.661 104C391.29 104 399.354 99.1488 409.206 88.5848L398.189 80.0226C398.183 80.031 389.874 90.9895 377.468 90.9895C363.048 90.9895 356.977 79.3111 356.977 73.269H411.075C413.917 50.1328 398.775 30.3656 376.571 30.3656ZM357.02 61.0967C357.145 59.7487 359.023 43.3761 376.442 43.3761C393.861 43.3761 395.978 59.7464 396.099 61.0967H357.02Z"
-                fill="currentColor"
-            />
-        </svg>
     );
 }
