@@ -1,9 +1,9 @@
-use laravel::auth::{Authenticate, RedirectIfAuthenticated};
+use laravel::auth::{Authenticate, RedirectIfAuthenticated, RequireVerifiedEmail};
 use laravel::http::middleware::{LimitBody, Throttle, ValidateSignature};
 use laravel::prelude::*;
 
 use crate::http::handlers::{
-    account, auth, dashboard, organization, passwords, portal, verification, welcome,
+    account, auth, dashboard, invitations, organization, passwords, portal, verification, welcome,
 };
 use crate::http::middleware::{require_owner, resolve_active_organization};
 
@@ -12,6 +12,7 @@ pub fn routes(route: &mut Router, app_domain: &str, portal_base_domain: &str) {
 
     route.domain(app_domain).group(|route| {
         route.get("/", welcome::show);
+        route.get("/undangan/{kode}", invitations::show);
 
         route.middleware(RedirectIfAuthenticated).group(|route| {
             route.get("/masuk", auth::show);
@@ -27,6 +28,7 @@ pub fn routes(route: &mut Router, app_domain: &str, portal_base_domain: &str) {
 
         route.middleware(Authenticate).group(|route| {
             route.post("/keluar", auth::logout);
+            route.post("/undangan/{kode}/terima", invitations::accept);
 
             route.get("/verifikasi-email", verification::notice);
             route
@@ -64,6 +66,13 @@ pub fn routes(route: &mut Router, app_domain: &str, portal_base_domain: &str) {
                         route.delete(
                             "/dashboard/organisasi/anggota/{member_id}",
                             organization::remove_member,
+                        );
+                        route
+                            .post("/dashboard/organisasi/undangan", invitations::store)
+                            .middleware(RequireVerifiedEmail);
+                        route.delete(
+                            "/dashboard/organisasi/undangan/{invitation_id}",
+                            invitations::destroy,
                         );
                     });
                 });
