@@ -66,8 +66,7 @@ pub async fn store(
         now.timestamp().as_millisecond()
     );
 
-    let disk = storage::disk("local")?;
-    disk.put(&storage_path, body).await?;
+    storage::put(&storage_path, body).await?;
 
     let event_id = event.id;
     let reg_id = registration.id;
@@ -102,14 +101,14 @@ pub async fn store(
     let payment_id = match tx_result {
         Ok(Some(id)) => id,
         Ok(None) => {
-            let _ = disk.delete(&storage_path).await;
+            let _ = storage::delete(&storage_path).await;
             return Ok(Response::new(Json(json!({
                 "message": "Pendaftaran sudah kedaluwarsa atau tidak lagi menerima bukti pembayaran."
             })))
             .with_status(StatusCode::CONFLICT));
         }
         Err(err) => {
-            let _ = disk.delete(&storage_path).await;
+            let _ = storage::delete(&storage_path).await;
             return Err(err);
         }
     };
@@ -134,7 +133,7 @@ pub async fn show(
         return Err(laravel::abort(404));
     }
 
-    let bytes = storage::disk("local")?.get(&payment.berkas_bukti).await?;
+    let bytes = storage::get(&payment.berkas_bukti).await?;
 
     Ok(Response::new(bytes.to_vec())
         .with_header(header::CONTENT_TYPE, payment.mime_type)

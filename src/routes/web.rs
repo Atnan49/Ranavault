@@ -19,7 +19,7 @@ pub fn routes(route: &mut Router, app_domain: &str, portal_base_domain: &str) {
         route.post("/daftar/{category_id}", portal::registrations::store);
         route
             .post("/status/{registration_id}/bukti", portal::proofs::store)
-            .middleware(LimitBody::megabytes(6));
+            .middleware((ValidateSignature, LimitBody::megabytes(6)));
         route
             .get("/berkas-privat/{payment_id}", portal::proofs::show)
             .middleware(ValidateSignature);

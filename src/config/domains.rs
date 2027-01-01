@@ -6,6 +6,8 @@ pub struct Domains {
     pub app_domain: Option<String>,
     #[env("PORTAL_BASE_DOMAIN")]
     pub portal_base_domain: Option<String>,
+    #[env("TRUSTED_HOSTS")]
+    pub trusted_hosts: Option<String>,
 }
 
 impl Domains {
@@ -25,5 +27,17 @@ impl Domains {
             .filter(|value| !value.is_empty())
             .expect("PORTAL_BASE_DOMAIN must be set in environment")
             .to_ascii_lowercase()
+    }
+
+    pub fn extra_trusted_hosts(&self) -> Vec<String> {
+        self.trusted_hosts
+            .as_deref()
+            .map(|raw| {
+                raw.split(',')
+                    .map(|value| value.trim().to_ascii_lowercase())
+                    .filter(|value| !value.is_empty())
+                    .collect()
+            })
+            .unwrap_or_default()
     }
 }

@@ -1,5 +1,7 @@
 use laravel::http::{Json, Response, StatusCode};
 use laravel::prelude::*;
+use laravel::time::ToSpan;
+use laravel::url;
 use serde_json::json;
 
 use super::resolve_event;
@@ -39,8 +41,14 @@ pub async fn store(
             } else {
                 StatusCode::OK
             };
+            let upload_url = url::temporary_signed_route(
+                super::proofs::store,
+                24.hours(),
+                (&event.subdomain, res.registration.id),
+            )?;
             Ok(Response::new(Json(json!({
                 "created": res.created,
+                "upload_url": upload_url,
                 "registration": {
                     "id": res.registration.id,
                     "event_id": res.registration.event_id,

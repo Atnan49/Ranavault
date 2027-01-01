@@ -25,7 +25,18 @@ pub fn configure() -> ApplicationBuilder {
                 .channels(routes::channels::routes)
                 .health("/up");
         })
-        .with_middleware(|middleware, _| {
+        .with_middleware(|middleware, config| {
+            let domains = config.section::<crate::config::Domains>();
+            let extra = domains.extra_trusted_hosts();
+            if !extra.is_empty() {
+                let mut hosts = vec![
+                    domains.app_domain(),
+                    format!("*.{}", domains.portal_base_domain()),
+                ];
+                hosts.extend(extra);
+                middleware.trust_hosts(hosts);
+            }
+
             middleware.web(|web| {
                 web.append(inertia::middleware(HandleInertiaRequests))
                     .append(example_middleware);
