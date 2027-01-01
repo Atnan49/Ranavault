@@ -1,4 +1,5 @@
 pub mod home;
+pub mod proofs;
 pub mod registrations;
 
 use laravel::prelude::*;

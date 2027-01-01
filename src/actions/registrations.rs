@@ -97,10 +97,19 @@ pub async fn reserve_seat(input: ReserveSeatInput) -> Result<ReserveResult, Rese
     .await;
 
     match tx_result {
-        Ok(TxOutcome::Created(registration)) => Ok(ReserveResult {
-            registration,
-            created: true,
-        }),
+        Ok(TxOutcome::Created(registration)) => {
+            crate::jobs::SendRegistrationConfirmation {
+                registration_id: registration.id,
+            }
+            .dispatch()
+            .await
+            .map_err(|e| ReserveError::Database(e.to_string()))?;
+
+            Ok(ReserveResult {
+                registration,
+                created: true,
+            })
+        }
         Ok(TxOutcome::Existing(registration)) => Ok(ReserveResult {
             registration,
             created: false,
