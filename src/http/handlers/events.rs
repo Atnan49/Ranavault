@@ -280,7 +280,9 @@ async fn build_event_props(event: &Event) -> laravel::Result<Value> {
         "templates": templates_json,
         "categories": cat_items,
         "formFields": field_items,
+        "documents": crate::http::handlers::event_documents::load_documents_json(event.id, event.organization_id).await?,
         "portalBase": portal_base,
+        "portalScheme": crate::http::handlers::portal::portal_scheme(),
     }))
 }
 
@@ -327,7 +329,9 @@ pub async fn create_page() -> laravel::Result<Page> {
                 "templates": [],
                 "categories": [],
                 "formFields": [],
+                "documents": [],
                 "portalBase": portal_base,
+                "portalScheme": crate::http::handlers::portal::portal_scheme(),
             }),
         },
     ))
@@ -553,12 +557,14 @@ pub async fn upload_media(
     let active = current_active_org()?;
     let is_inertia = is_inertia_req(&headers);
     let slot_norm = slot.trim().to_ascii_lowercase();
-    if !matches!(slot_norm.as_str(), "logo" | "poster" | "qris") {
+    let is_core_slot = matches!(slot_norm.as_str(), "logo" | "poster" | "qris");
+    let is_studio_slot = crate::actions::branding::is_valid_studio_upload_slot(&slot_norm);
+    if !is_core_slot && !is_studio_slot {
         return map_event_err(
             is_inertia,
             EventActionError::Validation(
                 "slot",
-                "Slot media harus logo, poster, atau qris.".to_owned(),
+                "Slot media tidak dikenal.".to_owned(),
             ),
         );
     }
@@ -605,16 +611,18 @@ pub async fn upload_media(
         Err(MediaError::Storage(msg)) => return Err(laravel::Error::msg(msg)),
     };
 
-    if let Err(err) = attach_event_media(active.id, event_id, &slot_norm, saved.id).await {
-        let _ = laravel::storage::delete(&saved.path).await;
-        let mid = saved.id as i64;
-        let _ = laravel::db::query!("DELETE FROM media_files WHERE id = {mid}")
-            .delete()
-            .await;
-        return map_event_err(is_inertia, err);
+    if is_core_slot {
+        if let Err(err) = attach_event_media(active.id, event_id, &slot_norm, saved.id).await {
+            let _ = laravel::storage::delete(&saved.path).await;
+            let mid = saved.id as i64;
+            let _ = laravel::db::query!("DELETE FROM media_files WHERE id = {mid}")
+                .delete()
+                .await;
+            return map_event_err(is_inertia, err);
+        }
     }
 
-    if is_inertia {
+    if is_inertia && is_core_slot {
         Ok(Redirect::back()
             .with("status", "Gambar berhasil diunggah.")
             .into_response())

@@ -191,13 +191,46 @@ pub async fn find_portal_public_media(
 
     let row = db::query!(
         "SELECT mf.id FROM media_files mf
-         INNER JOIN event_brandings eb ON (eb.logo_media_id = mf.id OR eb.poster_media_id = mf.id)
-         INNER JOIN events e ON e.id = eb.event_id
+         INNER JOIN events e ON e.subdomain = {normalized_sub}
+         LEFT JOIN event_brandings eb ON eb.event_id = e.id
          WHERE mf.public_token = {tok}
            AND mf.is_public = TRUE
            AND mf.organization_id = e.organization_id
-           AND e.subdomain = {normalized_sub}
            AND e.status IN ('terbit', 'selesai')
+           AND NOT EXISTS (SELECT 1 FROM events eq WHERE eq.qris_media_id = mf.id)
+           AND NOT EXISTS (SELECT 1 FROM event_documents ed WHERE ed.media_file_id = mf.id)
+           AND (
+             eb.logo_media_id = mf.id
+             OR eb.poster_media_id = mf.id
+             OR EXISTS (
+               SELECT 1 FROM categories c
+               WHERE c.event_id = e.id
+                 AND c.diarsipkan_pada IS NULL
+                 AND c.image_media_id = mf.id
+             )
+             OR (
+               eb.section_styles_json IS NOT NULL
+               AND jsonb_typeof(eb.section_styles_json) = 'object'
+               AND EXISTS (
+                 SELECT 1 FROM jsonb_each(eb.section_styles_json) kv
+                 WHERE jsonb_typeof(kv.value) = 'object'
+                   AND kv.value->>'media_token' = mf.public_token
+               )
+             )
+             OR (
+               eb.decorations_json IS NOT NULL
+               AND jsonb_typeof(eb.decorations_json) = 'object'
+               AND EXISTS (
+                 SELECT 1 FROM jsonb_each(eb.decorations_json) kv
+                 WHERE jsonb_typeof(kv.value) = 'array'
+                   AND EXISTS (
+                     SELECT 1 FROM jsonb_array_elements(kv.value) el
+                     WHERE jsonb_typeof(el) = 'object'
+                       AND el->>'media_token' = mf.public_token
+                   )
+               )
+             )
+           )
          LIMIT 1"
     )
     .select_one()

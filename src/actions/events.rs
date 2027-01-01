@@ -353,6 +353,7 @@ pub async fn update_event_basics(
         ));
     }
     validate_end_date_extension(&event, end)?;
+    validate_end_date_against_categories(event.id, end).await?;
 
     let mode_akses = input
         .mode_akses_peserta
@@ -715,6 +716,7 @@ pub async fn update_event_settings(
         ));
     }
     validate_end_date_extension(&event, end)?;
+    validate_end_date_against_categories(event.id, end).await?;
 
     let mode_akses = input
         .mode_akses_peserta
@@ -1093,6 +1095,38 @@ pub fn validate_end_date_extension(event: &Event, new_end: Option<Date>) -> Resu
                 ),
             ));
         }
+    }
+    Ok(())
+}
+
+pub async fn validate_end_date_against_categories(
+    event_id: u64,
+    new_end: Option<Date>,
+) -> Result<(), EventActionError> {
+    let Some(end) = new_end else {
+        return Ok(());
+    };
+    let eid = event_id as i64;
+    let max_close = end_of_day_wib_utc(end);
+    let conflict = db::query!(
+        "SELECT nama FROM categories
+         WHERE event_id = {eid}
+           AND diarsipkan_pada IS NULL
+           AND tutup_pada IS NOT NULL
+           AND tutup_pada > {max_close}
+         LIMIT 1"
+    )
+    .select_one()
+    .await
+    .map_err(|e| EventActionError::Database(e.to_string()))?;
+    if let Some(row) = conflict {
+        let nama: String = row.try_get("nama").unwrap_or_default();
+        return Err(EventActionError::Validation(
+            "tanggal_selesai",
+            format!(
+                "Tanggal selesai tidak boleh lebih awal dari jadwal tutup pendaftaran kategori \"{nama}\"."
+            ),
+        ));
     }
     Ok(())
 }

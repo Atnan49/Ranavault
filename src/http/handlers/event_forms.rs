@@ -93,6 +93,7 @@ pub async fn index(Params(event_id): Params<u64>) -> laravel::Result<Page> {
             }),
             "formFields" => items,
             "portalBase" => portal_base,
+            "portalScheme" => crate::http::handlers::portal::portal_scheme(),
         },
     ))
 }

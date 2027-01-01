@@ -3,8 +3,9 @@ use laravel::http::middleware::{LimitBody, Throttle, ValidateSignature};
 use laravel::prelude::*;
 
 use crate::http::handlers::{
-    account, auth, dashboard, event_announcements, event_categories, event_documents, event_forms,
-    events, invitations, media, organization, passwords, portal, verification, welcome,
+    account, auth, dashboard, event_announcements, event_branding, event_categories,
+    event_documents, event_forms, events, invitations, media, organization, passwords, portal,
+    verification, welcome,
 };
 use crate::http::middleware::{
     require_event_manager, require_owner, resolve_active_organization,
@@ -175,6 +176,29 @@ pub fn routes(route: &mut Router, app_domain: &str, portal_base_domain: &str) {
                             "/dashboard/event/{event_id}/pengumuman/{ann_id}/arsipkan",
                             event_announcements::archive,
                         );
+
+                        route.get(
+                            "/dashboard/event/{event_id}/tampilan",
+                            event_branding::studio_page,
+                        );
+                        route.put(
+                            "/dashboard/event/{event_id}/tampilan/draf",
+                            event_branding::save_draft,
+                        );
+                        route.post(
+                            "/dashboard/event/{event_id}/tampilan/terbitkan",
+                            event_branding::publish,
+                        );
+                        route.post(
+                            "/dashboard/event/{event_id}/tampilan/kembalikan/{revision_id}",
+                            event_branding::restore_revision,
+                        );
+                        route
+                            .post(
+                                "/dashboard/event/{event_id}/kategori/{cat_id}/gambar",
+                                event_categories::upload_image,
+                            )
+                            .middleware(LimitBody::megabytes(3));
                     });
 
                     route.middleware(require_owner).group(|route| {

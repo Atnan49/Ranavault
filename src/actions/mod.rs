@@ -1,6 +1,7 @@
 pub mod activity;
 pub mod announcements;
 pub mod auth;
+pub mod branding;
 pub mod categories;
 pub mod documents;
 pub mod events;

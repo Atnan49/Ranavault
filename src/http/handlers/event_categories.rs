@@ -1,5 +1,5 @@
 use laravel::auth::Authenticated;
-use laravel::http::{HeaderMap, Json, Response, StatusCode};
+use laravel::http::{HeaderMap, Json, Response, StatusCode, UploadedFile};
 use laravel::inertia::{self, Page, props};
 use laravel::prelude::*;
 use laravel::time::Timestamp;
@@ -11,9 +11,12 @@ use crate::actions::categories::{
     archive_category, create_category, create_price_wave, delete_category, delete_price_wave,
     update_category, update_price_wave,
 };
-use crate::actions::events::{compute_event_phase, load_event_summary_payload, load_org_event};
+use crate::actions::events::{
+    compute_event_phase, ensure_editable, load_event_summary_payload, load_org_event,
+};
+use crate::actions::media::{MediaError, store_event_media};
 use crate::http::middleware::current_active_org;
-use crate::models::{Category, PriceWave, User};
+use crate::models::{Category, MediaFile, PriceWave, User};
 
 #[laravel::input]
 #[validate(authenticated)]
@@ -44,6 +47,13 @@ pub struct PriceWaveForm {
     pub mulai_pada: String,
     #[validate(required)]
     pub berakhir_pada: String,
+}
+
+#[laravel::input]
+#[validate(authenticated)]
+pub struct UploadCategoryImageForm {
+    #[validate(required, max_kilobytes(2048))]
+    pub file: UploadedFile,
 }
 
 fn parse_ts(raw: Option<&str>) -> Option<Timestamp> {
@@ -123,6 +133,13 @@ pub async fn index(Params(event_id): Params<u64>) -> laravel::Result<Page> {
                 })
             })
             .collect();
+        let image_token = match c.image_media_id {
+            Some(mid) => MediaFile::find(mid)
+                .await?
+                .filter(|m| m.is_public && m.organization_id == event.organization_id)
+                .map(|m| m.public_token),
+            None => None,
+        };
         cat_items.push(json!({
             "id": c.id,
             "nama": c.nama,
@@ -138,6 +155,7 @@ pub async fn index(Params(event_id): Params<u64>) -> laravel::Result<Page> {
             "tutup_pada": c.tutup_pada.map(|t| t.to_string()),
             "tenggat_karya": c.tenggat_karya.map(|t| t.to_string()),
             "bobot_penilaian": c.bobot_penilaian,
+            "image_token": image_token,
             "diarsipkan_pada": c.diarsipkan_pada.map(|t| t.to_string()),
             "waves": wave_items,
         }));
@@ -170,6 +188,7 @@ pub async fn index(Params(event_id): Params<u64>) -> laravel::Result<Page> {
             })),
             "categories" => cat_items,
             "portalBase" => portal_base,
+            "portalScheme" => crate::http::handlers::portal::portal_scheme(),
         },
     ))
 }
@@ -409,5 +428,99 @@ pub async fn destroy_wave(
             .with("status", "Gelombang harga dihapus.")
             .into_response()),
         Err(err) => map_cat_err(is_inertia, err),
+    }
+}
+
+pub async fn upload_image(
+    Params((event_id, cat_id)): Params<(u64, u64)>,
+    headers: HeaderMap,
+    Valid(input): Valid<UploadCategoryImageForm>,
+) -> laravel::Result<Response> {
+    let active = current_active_org()?;
+    let is_inertia = headers.contains_key("x-inertia");
+    let event = load_org_event(active.id, event_id)
+        .await
+        .map_err(|_| laravel::abort(404))?;
+    if let Err(err) = ensure_editable(&event) {
+        return map_cat_err(
+            is_inertia,
+            match err {
+                crate::actions::events::EventActionError::Validation(f, m) => {
+                    CategoryError::Validation(f, m)
+                }
+                _ => CategoryError::NotFound,
+            },
+        );
+    }
+    let cat = Category::first_where(Category::id.eq(cat_id) & Category::event_id.eq(event.id))
+        .await?
+        .ok_or_else(|| laravel::abort(404))?;
+    if cat.diarsipkan_pada.is_some() {
+        return map_cat_err(
+            is_inertia,
+            CategoryError::Validation("status", "Kategori arsip tidak dapat diubah.".to_owned()),
+        );
+    }
+
+    let bytes = input
+        .file
+        .bytes()
+        .await
+        .map_err(|e| laravel::Error::msg(format!("failed to read uploaded file: {e}")))?;
+
+    let saved = match store_event_media(active.id, input.file.client_name(), &bytes, true).await {
+        Ok(m) => m,
+        Err(MediaError::Empty) => {
+            return map_cat_err(
+                is_inertia,
+                CategoryError::Validation("file", "Berkas kosong.".to_owned()),
+            );
+        }
+        Err(MediaError::TooLarge) => {
+            return map_cat_err(
+                is_inertia,
+                CategoryError::Validation("file", "Ukuran gambar maksimal 2 MB.".to_owned()),
+            );
+        }
+        Err(MediaError::UnsupportedFormat) => {
+            return map_cat_err(
+                is_inertia,
+                CategoryError::Validation(
+                    "file",
+                    "Format gambar tidak didukung. Gunakan PNG, JPG, atau WebP.".to_owned(),
+                ),
+            );
+        }
+        Err(MediaError::Storage(msg)) => return Err(laravel::Error::msg(msg)),
+    };
+
+    let cid = cat_id as i64;
+    let eid = event_id as i64;
+    let mid = saved.id as i64;
+    let now = laravel::now();
+    let updated = laravel::db::query!(
+        "UPDATE categories SET image_media_id = {mid}, updated_at = {now} WHERE id = {cid} AND event_id = {eid}"
+    )
+    .update()
+    .await;
+
+    if updated.is_err() {
+        let _ = laravel::storage::delete(&saved.path).await;
+        let _ = laravel::db::query!("DELETE FROM media_files WHERE id = {mid}")
+            .delete()
+            .await;
+        return Err(laravel::Error::msg("failed to attach category image"));
+    }
+
+    if is_inertia {
+        Ok(Redirect::back()
+            .with("status", "Gambar kategori berhasil diunggah.")
+            .into_response())
+    } else {
+        Ok(Response::new(Json(json!({
+            "category_id": cat_id,
+            "public_token": saved.public_token,
+            "mime_type": saved.mime_type,
+        }))))
     }
 }
