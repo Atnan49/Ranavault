@@ -1,4 +1,5 @@
 mod inspire;
+mod tahap1;
 
 use laravel::schedule::{self, Schedule};
 
