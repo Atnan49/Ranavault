@@ -35,8 +35,7 @@ async fn email_signup_and_login_creates_session(app: Application) -> laravel::Re
 }
 
 #[laravel::test]
-async fn platform_session_cookie_is_not_wildcard(_app: Application) -> laravel::Result<()> {
-    let app = app::testing::create();
+async fn platform_session_cookie_is_not_wildcard(app: Application) -> laravel::Result<()> {
     let signup = app
         .post("/daftar")
         .header("host", "ranavault.test")
@@ -54,11 +53,12 @@ async fn platform_session_cookie_is_not_wildcard(_app: Application) -> laravel::
         .iter()
         .filter_map(|v| v.to_str().ok())
         .collect();
+    assert!(!set_cookies.is_empty(), "expected at least one session cookie");
     for cookie in set_cookies {
         let lower = cookie.to_ascii_lowercase();
         assert!(
-            !lower.contains("domain=.ranavault.test"),
-            "session cookie must not be scoped wildcard to portal domain: {cookie}"
+            !lower.contains("domain="),
+            "session cookie must be host-only without Domain attribute: {cookie}"
         );
     }
 

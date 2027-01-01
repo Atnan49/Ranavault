@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::BTreeMap;
 
 use laravel::db;
 use laravel::time::Timestamp;
@@ -16,7 +16,8 @@ pub async fn release_expired_registrations(now: Timestamp) -> laravel::Result<u6
             return Ok(0);
         }
 
-        let mut counts: HashMap<i64, i64> = HashMap::new();
+        // BTreeMap locks categories in deterministic ascending ID order to avoid deadlocks...
+        let mut counts: BTreeMap<i64, i64> = BTreeMap::new();
         for row in &rows {
             let category_id: i64 = row.try_get("category_id")?;
             *counts.entry(category_id).or_insert(0) += 1;

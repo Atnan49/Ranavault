@@ -40,13 +40,21 @@ pub async fn signup(
             .with_status(StatusCode::CONFLICT));
     }
 
-    let user = create!(User {
+    let user = match create!(User {
         name: input.name.trim(),
         email: &email,
         email_verified_at: None::<laravel::time::Timestamp>,
         password: input.password,
     })
-    .await?;
+    .await
+    {
+        Ok(user) => user,
+        Err(err) if laravel::db::is_unique_violation(&err) => {
+            return Ok(Response::new(Json(json!({ "message": "Email sudah terdaftar." })))
+                .with_status(StatusCode::CONFLICT));
+        }
+        Err(err) => return Err(err),
+    };
 
     auth.login(&user).await?;
 

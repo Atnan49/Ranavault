@@ -311,3 +311,56 @@ async fn scheduler_releases_only_expired_without_proof_exactly_once(
 
     Ok(())
 }
+
+#[laravel::test]
+async fn upload_after_expiry_returns_409_and_creates_no_payment(
+    app: Application,
+) -> laravel::Result<()> {
+    let _disk = storage::fake("local")?;
+    let event = create!(Event {
+        subdomain: "lateproof",
+        judul: "Late Proof Fest",
+        status: "terbit",
+    })
+    .await?;
+    let category = create!(Category {
+        event_id: event.id,
+        nama: "Web App",
+        harga: 85_000,
+        kuota: 10,
+    })
+    .await?;
+    let reserved = reserve_seat(ReserveSeatInput {
+        event_id: event.id,
+        category_id: category.id,
+        idempotency_key: "late-001".to_owned(),
+        nama: "Late".to_owned(),
+        email: "late@kampus.test".to_owned(),
+        ttl_minutes: 10,
+    })
+    .await
+    .unwrap()
+    .registration;
+
+    let past = laravel::now() - 5.minutes();
+    let reg_id = reserved.id;
+    db::query!("UPDATE registrations SET kedaluwarsa_pada = {past} WHERE id = {reg_id}")
+        .update()
+        .await?;
+    assert_eq!(release_expired_registrations(laravel::now().into()).await?, 1);
+
+    let pdf = b"%PDF-1.4\n1 0 obj\n<<>>\nendobj\n%%EOF\n";
+    app.post(&format!("/status/{}/bukti", reserved.id))
+        .header("host", "lateproof.ranavault.test")
+        .body(pdf.to_vec())
+        .await
+        .assert_status(409);
+
+    let payment_count = Payment::query()
+        .filter(Payment::registration_id.eq(reserved.id))
+        .count()
+        .await?;
+    assert_eq!(payment_count, 0);
+
+    Ok(())
+}

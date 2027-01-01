@@ -1,5 +1,5 @@
+use laravel::db;
 use laravel::http::{Json, Response, StatusCode, header};
-use laravel::model::{create, update};
 use laravel::prelude::*;
 use laravel::storage;
 use laravel::time::ToSpan;
@@ -26,15 +26,22 @@ fn sniff_allowed_mime(bytes: &[u8]) -> Option<(&'static str, &'static str)> {
 }
 
 pub async fn store(
-    Params((_subdomain, registration_id)): Params<(String, u64)>,
+    Params((subdomain, registration_id)): Params<(String, u64)>,
     request: Request,
 ) -> laravel::Result<Response> {
-    let event = resolve_event(&request).await?;
-    let mut registration = Registration::first_where(
+    let event = resolve_event(&subdomain).await?;
+    let registration = Registration::first_where(
         Registration::id.eq(registration_id) & Registration::event_id.eq(event.id),
     )
     .await?
     .or_abort(404)?;
+
+    if registration.status != "menunggu_bayar" || registration.kuota_dilepas_pada.is_some() {
+        return Ok(Response::new(Json(json!({
+            "message": "Pendaftaran sudah kedaluwarsa atau tidak lagi menerima bukti pembayaran."
+        })))
+        .with_status(StatusCode::CONFLICT));
+    }
 
     let body = request.content().map_or(&[][..], |v| v);
     if body.is_empty() || body.len() > MAX_PROOF_BYTES {
@@ -59,31 +66,67 @@ pub async fn store(
         now.timestamp().as_millisecond()
     );
 
-    storage::disk("local")?.put(&storage_path, body).await?;
+    let disk = storage::disk("local")?;
+    disk.put(&storage_path, body).await?;
 
-    let payment = create!(Payment {
-        registration_id: registration.id,
-        berkas_bukti: &storage_path,
-        mime_type,
+    let event_id = event.id;
+    let reg_id = registration.id;
+    let tx_result: laravel::Result<Option<u64>> = db::transaction(async |tx| {
+        // Conditional update serializes strictly with release_expired_registrations under READ COMMITTED...
+        let updated = db::query!(
+            tx,
+            "UPDATE registrations SET bukti_diunggah_pada = {now}, updated_at = {now} WHERE id = {reg_id} AND event_id = {event_id} AND status = 'menunggu_bayar' AND kuota_dilepas_pada IS NULL RETURNING id"
+        )
+        .select_one()
+        .await?;
+
+        if updated.is_none() {
+            return Ok(None);
+        }
+
+        let inserted = db::query!(
+            tx,
+            "INSERT INTO payments (registration_id, berkas_bukti, mime_type, status, created_at, updated_at) VALUES ({reg_id}, {storage_path}, {mime_type}, 'menunggu_verifikasi', {now}, {now}) RETURNING id"
+        )
+        .select_one()
+        .await?;
+
+        let payment_id: i64 = inserted
+            .ok_or_else(|| laravel::Error::msg("payment insert returned no row"))?
+            .try_get("id")?;
+
+        Ok(Some(payment_id as u64))
     })
-    .await?;
+    .await;
 
-    update!(registration { bukti_diunggah_pada: Some(now) }).await?;
+    let payment_id = match tx_result {
+        Ok(Some(id)) => id,
+        Ok(None) => {
+            let _ = disk.delete(&storage_path).await;
+            return Ok(Response::new(Json(json!({
+                "message": "Pendaftaran sudah kedaluwarsa atau tidak lagi menerima bukti pembayaran."
+            })))
+            .with_status(StatusCode::CONFLICT));
+        }
+        Err(err) => {
+            let _ = disk.delete(&storage_path).await;
+            return Err(err);
+        }
+    };
 
-    let signed_url = url::temporary_signed_route(show, 15.minutes(), (&event.subdomain, payment.id))?;
+    let signed_url = url::temporary_signed_route(show, 15.minutes(), (&event.subdomain, payment_id))?;
 
     Ok(Response::new(Json(json!({
-        "payment_id": payment.id,
-        "mime_type": payment.mime_type,
+        "payment_id": payment_id,
+        "mime_type": mime_type,
         "signed_url": signed_url,
     }))))
 }
 
 pub async fn show(
-    Params((_subdomain, payment_id)): Params<(String, u64)>,
-    request: Request,
+    Params((subdomain, payment_id)): Params<(String, u64)>,
 ) -> laravel::Result<Response> {
-    let event = resolve_event(&request).await?;
+    let event = resolve_event(&subdomain).await?;
     let payment = Payment::find_or_fail(payment_id).await?;
     let registration = Registration::find_or_fail(payment.registration_id).await?;
 

@@ -23,6 +23,7 @@ pub struct ReserveResult {
 pub enum ReserveError {
     NotFound,
     QuotaFull,
+    IdempotencyConflict,
     Database(String),
 }
 
@@ -31,9 +32,18 @@ enum TxOutcome {
     Existing(Registration),
     NotFound,
     QuotaFull,
+    IdempotencyConflict,
 }
 
 const DUPLICATE_ROLLBACK_MARKER: &str = "__ranavault_idempotent_duplicate__";
+
+fn check_existing(existing: Registration, category_id: u64) -> TxOutcome {
+    if existing.category_id == category_id {
+        TxOutcome::Existing(existing)
+    } else {
+        TxOutcome::IdempotencyConflict
+    }
+}
 
 pub async fn reserve_seat(input: ReserveSeatInput) -> Result<ReserveResult, ReserveError> {
     let event_id = input.event_id;
@@ -51,7 +61,7 @@ pub async fn reserve_seat(input: ReserveSeatInput) -> Result<ReserveResult, Rese
         )
         .await?
         {
-            return Ok(TxOutcome::Existing(existing));
+            return Ok(check_existing(existing, category_id));
         }
 
         let updated = db::query!(
@@ -62,6 +72,16 @@ pub async fn reserve_seat(input: ReserveSeatInput) -> Result<ReserveResult, Rese
         .await?;
 
         let Some(row) = updated else {
+            // Re-check idempotency_key after waiting on the category row lock (handles last-seat replay)...
+            if let Some(existing) = Registration::first_where(
+                Registration::event_id.eq(event_id)
+                    & Registration::idempotency_key.eq(&idempotency_key),
+            )
+            .await?
+            {
+                return Ok(check_existing(existing, category_id));
+            }
+
             let exists = Category::first_where(
                 Category::id.eq(category_id) & Category::event_id.eq(event_id),
             )
@@ -84,7 +104,7 @@ pub async fn reserve_seat(input: ReserveSeatInput) -> Result<ReserveResult, Rese
         .select_one()
         .await?;
 
-        // A concurrent duplicate won the unique constraint: abort tx so terisi rolls back cleanly...
+        // Concurrent duplicate won the unique constraint: abort tx so terisi rolls back cleanly...
         let Some(inserted_row) = inserted else {
             return Err(laravel::Error::msg(DUPLICATE_ROLLBACK_MARKER));
         };
@@ -116,6 +136,7 @@ pub async fn reserve_seat(input: ReserveSeatInput) -> Result<ReserveResult, Rese
         }),
         Ok(TxOutcome::NotFound) => Err(ReserveError::NotFound),
         Ok(TxOutcome::QuotaFull) => Err(ReserveError::QuotaFull),
+        Ok(TxOutcome::IdempotencyConflict) => Err(ReserveError::IdempotencyConflict),
         Err(err) if err.to_string().contains(DUPLICATE_ROLLBACK_MARKER) => {
             let existing = Registration::first_where(
                 Registration::event_id.eq(event_id)
@@ -124,6 +145,10 @@ pub async fn reserve_seat(input: ReserveSeatInput) -> Result<ReserveResult, Rese
             .await
             .map_err(|e| ReserveError::Database(e.to_string()))?
             .ok_or_else(|| ReserveError::Database("duplicate row disappeared".to_owned()))?;
+
+            if existing.category_id != category_id {
+                return Err(ReserveError::IdempotencyConflict);
+            }
 
             Ok(ReserveResult {
                 registration: existing,

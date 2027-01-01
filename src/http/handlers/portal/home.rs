@@ -3,8 +3,8 @@ use laravel::prelude::*;
 
 use super::{escape_html, resolve_event};
 
-pub async fn show(request: Request) -> laravel::Result<Response> {
-    let event = resolve_event(&request).await?;
+pub async fn show(Params(subdomain): Params<String>) -> laravel::Result<Response> {
+    let event = resolve_event(&subdomain).await?;
     let title = escape_html(&event.judul);
     let subdomain = escape_html(&event.subdomain);
 

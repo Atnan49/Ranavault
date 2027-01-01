@@ -79,3 +79,42 @@ async fn platform_host_does_not_leak_event_portal(app: Application) -> laravel::
 
     Ok(())
 }
+
+#[laravel::test]
+async fn multi_label_unknown_subdomain_returns_404(app: Application) {
+    app.get("/")
+        .header("host", "a.b.ranavault.test")
+        .await
+        .assert_not_found();
+}
+
+#[laravel::test]
+async fn platform_auth_routes_return_404_on_event_subdomain(app: Application) -> laravel::Result<()> {
+    create!(Event {
+        subdomain: "arkadia",
+        judul: "Arkadia Fest 2027",
+        status: "terbit",
+    })
+    .await?;
+
+    app.post("/daftar")
+        .header("host", "arkadia.ranavault.test")
+        .json(json!({
+            "name": "Wrong Host",
+            "email": "wrong@kampus.test",
+            "password": "Password123!"
+        }))
+        .await
+        .assert_not_found();
+
+    app.post("/masuk")
+        .header("host", "arkadia.ranavault.test")
+        .json(json!({
+            "email": "wrong@kampus.test",
+            "password": "Password123!"
+        }))
+        .await
+        .assert_not_found();
+
+    Ok(())
+}

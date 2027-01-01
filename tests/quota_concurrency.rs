@@ -304,3 +304,179 @@ async fn hundred_concurrent_registrations_allow_exactly_ten_seats() -> laravel::
 
     Ok(())
 }
+
+#[laravel::test]
+async fn invalid_email_is_rejected_with_422(app: Application) -> laravel::Result<()> {
+    let event = create!(Event {
+        subdomain: "valtest",
+        judul: "Validation Fest",
+        status: "terbit",
+    })
+    .await?;
+
+    let category = create!(Category {
+        event_id: event.id,
+        nama: "UI/UX",
+        harga: 75_000,
+        kuota: 10,
+    })
+    .await?;
+
+    app.post(&format!("/daftar/{}", category.id))
+        .header("host", "valtest.ranavault.test")
+        .json(json!({
+            "idempotency_key": "val-001",
+            "nama": "Budi",
+            "email": "bukan-email-valid"
+        }))
+        .await
+        .assert_status(422);
+
+    assert_eq!(Category::find_or_fail(category.id).await?.terisi, 0);
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn duplicate_idempotency_key_different_category_returns_409(
+    app: Application,
+) -> laravel::Result<()> {
+    let event = create!(Event {
+        subdomain: "idemcat",
+        judul: "Idem Cat Fest",
+        status: "terbit",
+    })
+    .await?;
+
+    let cat_a = create!(Category {
+        event_id: event.id,
+        nama: "Web App",
+        harga: 85_000,
+        kuota: 10,
+    })
+    .await?;
+    let cat_b = create!(Category {
+        event_id: event.id,
+        nama: "CTF",
+        harga: 75_000,
+        kuota: 10,
+    })
+    .await?;
+
+    app.post(&format!("/daftar/{}", cat_a.id))
+        .header("host", "idemcat.ranavault.test")
+        .json(json!({
+            "idempotency_key": "cross-cat-key",
+            "nama": "Sari",
+            "email": "sari@kampus.test"
+        }))
+        .await
+        .assert_created();
+
+    app.post(&format!("/daftar/{}", cat_b.id))
+        .header("host", "idemcat.ranavault.test")
+        .json(json!({
+            "idempotency_key": "cross-cat-key",
+            "nama": "Sari",
+            "email": "sari@kampus.test"
+        }))
+        .await
+        .assert_status(409);
+
+    assert_eq!(Category::find_or_fail(cat_a.id).await?.terisi, 1);
+    assert_eq!(Category::find_or_fail(cat_b.id).await?.terisi, 0);
+
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 8)]
+async fn parallel_duplicate_idempotency_key_on_last_seat_returns_original() -> laravel::Result<()> {
+    let app = Arc::new(non_tx_app());
+    let slug = unique_slug("lastseat");
+
+    let (event_id, category_id) = app
+        .scope(async || {
+            let event = create!(Event {
+                subdomain: &slug,
+                judul: "Last Seat Test",
+                status: "terbit",
+            })
+            .await?;
+
+            let category = create!(Category {
+                event_id: event.id,
+                nama: "VIP",
+                harga: 100_000,
+                kuota: 1,
+            })
+            .await?;
+
+            Ok::<(u64, u64), laravel::Error>((event.id, category.id))
+        })
+        .await?;
+
+    let barrier = Arc::new(Barrier::new(10));
+    let host = format!("{slug}.ranavault.test");
+    let path = format!("/daftar/{category_id}");
+
+    let mut handles = Vec::with_capacity(10);
+    for _ in 0..10 {
+        let app = Arc::clone(&app);
+        let barrier = Arc::clone(&barrier);
+        let host = host.clone();
+        let path = path.clone();
+
+        handles.push(tokio::spawn(async move {
+            barrier.wait().await;
+            let res = app
+                .post(&path)
+                .header("host", &host)
+                .json(json!({
+                    "idempotency_key": "last-seat-same-key",
+                    "nama": "Rina",
+                    "email": "rina@kampus.test"
+                }))
+                .await;
+            let code = res.status().as_u16();
+            let text = res.text();
+            (code, text)
+        }));
+    }
+
+    let mut results = Vec::new();
+    for handle in handles {
+        results.push(handle.await.expect("task join"));
+    }
+
+    let (terisi, reg_count) = app
+        .scope(async || {
+            let cat = Category::find_or_fail(category_id).await?;
+            let count = Registration::query()
+                .filter(Registration::category_id.eq(category_id))
+                .count()
+                .await?;
+            db::query!("DELETE FROM events WHERE id = {event_id}")
+                .delete()
+                .await?;
+            Ok::<(i32, u64), laravel::Error>((cat.terisi, count))
+        })
+        .await?;
+
+    let mut ids = Vec::new();
+    let mut created_count = 0usize;
+    for (code, text) in results {
+        assert!(code == 200 || code == 201, "expected 200/201 on last-seat replay, got {code}: {text}");
+        if code == 201 {
+            created_count += 1;
+        }
+        let body: Value = serde_json::from_str(&text).unwrap();
+        ids.push(body["registration"]["id"].as_u64().unwrap());
+    }
+
+    assert_eq!(created_count, 1);
+    assert!(ids.iter().all(|id| *id == ids[0]));
+    assert_eq!(terisi, 1);
+    assert_eq!(reg_count, 1);
+
+    Ok(())
+}

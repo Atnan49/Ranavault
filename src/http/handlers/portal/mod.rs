@@ -4,28 +4,15 @@ pub mod registrations;
 
 use laravel::prelude::*;
 
-use crate::config::Domains;
 use crate::models::Event;
 
-pub async fn resolve_event(request: &Request) -> laravel::Result<Event> {
-    let config = laravel::config();
-    let domains = config.section::<Domains>();
-    let host = request
-        .header("host")
-        .unwrap_or("")
-        .split(':')
-        .next()
-        .unwrap_or("")
-        .trim()
-        .to_ascii_lowercase();
+pub async fn resolve_event(subdomain: &str) -> laravel::Result<Event> {
+    let normalized = subdomain.trim().to_ascii_lowercase();
+    if normalized.is_empty() || normalized.contains('.') {
+        return Err(laravel::abort(404));
+    }
 
-    let suffix = format!(".{}", domains.portal_base_domain());
-    let subdomain = host
-        .strip_suffix(&suffix)
-        .filter(|value| !value.is_empty() && !value.contains('.'))
-        .or_abort(404)?;
-
-    Event::find_published_by_subdomain(subdomain)
+    Event::find_published_by_subdomain(&normalized)
         .await?
         .or_abort(404)
 }

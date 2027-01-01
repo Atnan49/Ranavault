@@ -3,8 +3,16 @@ use laravel::prelude::*;
 
 use crate::http::handlers::{auth, portal, welcome};
 
-pub fn routes(route: &mut Router, portal_base_domain: &str) {
+pub fn routes(route: &mut Router, app_domain: &str, portal_base_domain: &str) {
     let portal_pattern = format!("{{subdomain}}.{portal_base_domain}");
+
+    route.domain(app_domain).group(|route| {
+        route.get("/", welcome::show);
+        route.post("/daftar", auth::signup);
+        route.post("/masuk", auth::login);
+        route.get("/auth/google/redirect", auth::google_redirect);
+        route.get("/auth/google/callback", auth::google_callback);
+    });
 
     route.domain(&portal_pattern).group(|route| {
         route.get("/", portal::home::show);
@@ -16,12 +24,6 @@ pub fn routes(route: &mut Router, portal_base_domain: &str) {
             .get("/berkas-privat/{payment_id}", portal::proofs::show)
             .middleware(ValidateSignature);
     });
-
-    route.get("/", welcome::show);
-    route.post("/daftar", auth::signup);
-    route.post("/masuk", auth::login);
-    route.get("/auth/google/redirect", auth::google_redirect);
-    route.get("/auth/google/callback", auth::google_callback);
 
     route.fallback(async || laravel::abort(404));
 }

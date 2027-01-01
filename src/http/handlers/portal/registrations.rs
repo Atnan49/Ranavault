@@ -17,11 +17,10 @@ pub struct RegisterInput {
 }
 
 pub async fn store(
-    Params((_subdomain, category_id)): Params<(String, u64)>,
-    request: Request,
+    Params((subdomain, category_id)): Params<(String, u64)>,
+    Valid(input): Valid<RegisterInput>,
 ) -> laravel::Result<Response> {
-    let event = resolve_event(&request).await?;
-    let input: RegisterInput = request.parse()?;
+    let event = resolve_event(&subdomain).await?;
 
     let result = reserve_seat(ReserveSeatInput {
         event_id: event.id,
@@ -55,6 +54,10 @@ pub async fn store(
         Err(ReserveError::NotFound) => Err(laravel::abort(404)),
         Err(ReserveError::QuotaFull) => Ok(Response::new(Json(json!({
             "message": "Kuota kategori sudah penuh."
+        })))
+        .with_status(StatusCode::CONFLICT)),
+        Err(ReserveError::IdempotencyConflict) => Ok(Response::new(Json(json!({
+            "message": "Kunci idempotensi sudah dipakai untuk kategori berbeda."
         })))
         .with_status(StatusCode::CONFLICT)),
         Err(ReserveError::Database(message)) => Err(laravel::Error::msg(message)),

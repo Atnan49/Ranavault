@@ -15,10 +15,12 @@ pub fn configure() -> ApplicationBuilder {
             auth.session::<model::Users<User>>();
         })
         .with_routing(|routing, config| {
-            let portal_base = config.section::<crate::config::Domains>().portal_base_domain();
+            let domains = config.section::<crate::config::Domains>();
+            let app_domain = domains.app_domain();
+            let portal_base = domains.portal_base_domain();
 
             routing
-                .web(move |route| routes::web::routes(route, &portal_base))
+                .web(move |route| routes::web::routes(route, &app_domain, &portal_base))
                 .api(routes::api::routes)
                 .channels(routes::channels::routes)
                 .health("/up");

@@ -12,17 +12,18 @@ impl Domains {
     pub fn app_domain(&self) -> String {
         self.app_domain
             .as_deref()
-            .filter(|value| !value.trim().is_empty())
-            .unwrap_or("ranavault.test")
-            .trim()
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+            .expect("APP_DOMAIN must be set in environment")
             .to_ascii_lowercase()
     }
 
     pub fn portal_base_domain(&self) -> String {
         self.portal_base_domain
             .as_deref()
-            .filter(|value| !value.trim().is_empty())
-            .map(|value| value.trim().to_ascii_lowercase())
-            .unwrap_or_else(|| self.app_domain())
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+            .expect("PORTAL_BASE_DOMAIN must be set in environment")
+            .to_ascii_lowercase()
     }
 }
