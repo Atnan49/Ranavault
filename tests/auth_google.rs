@@ -8,13 +8,14 @@ async fn email_signup_and_login_creates_session(app: Application) -> laravel::Re
     let signup = app
         .post("/daftar")
         .header("host", "ranavault.test")
-        .json(json!({
-            "name": "Alya Kirana",
-            "email": "alya@kampus.test",
-            "password": "Password123!"
-        }))
+        .form([
+            ("name", "Alya Kirana"),
+            ("email", "alya@kampus.test"),
+            ("password", "Password123!"),
+            ("password_confirmation", "Password123!"),
+        ])
         .await;
-    signup.assert_created();
+    signup.assert_redirect_to("/dashboard");
 
     let user = User::first_where(User::email.eq("alya@kampus.test"))
         .await?
@@ -24,12 +25,12 @@ async fn email_signup_and_login_creates_session(app: Application) -> laravel::Re
     let login = app
         .post("/masuk")
         .header("host", "ranavault.test")
-        .json(json!({
-            "email": "alya@kampus.test",
-            "password": "Password123!"
-        }))
+        .form([
+            ("email", "alya@kampus.test"),
+            ("password", "Password123!"),
+        ])
         .await;
-    login.assert_ok();
+    login.assert_redirect_to("/dashboard");
 
     Ok(())
 }
@@ -39,13 +40,14 @@ async fn platform_session_cookie_is_not_wildcard(app: Application) -> laravel::R
     let signup = app
         .post("/daftar")
         .header("host", "ranavault.test")
-        .json(json!({
-            "name": "Rizky",
-            "email": "rizky@kampus.test",
-            "password": "Password123!"
-        }))
+        .form([
+            ("name", "Rizky"),
+            ("email", "rizky@kampus.test"),
+            ("password", "Password123!"),
+            ("password_confirmation", "Password123!"),
+        ])
         .await;
-    signup.assert_created();
+    signup.assert_redirect_to("/dashboard");
 
     let set_cookies: Vec<&str> = signup
         .headers()

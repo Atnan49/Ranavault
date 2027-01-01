@@ -1,99 +1,147 @@
-use laravel::auth::Auth;
+use laravel::auth::{Auth, EmailVerification};
 use laravel::auth::social::{self, Provider};
+use laravel::db;
 use laravel::hash::Password;
-use laravel::http::{Json, Response, StatusCode};
+use laravel::inertia::{self, Page, props};
 use laravel::model::create;
 use laravel::prelude::*;
-use serde_json::json;
+use laravel::validation::invalid;
 
 use crate::actions::auth::{AuthError, link_or_create_google_user};
+use crate::actions::organizations::create_personal_organization_tx;
+use crate::http::handlers::dashboard;
 use crate::models::User;
+
+#[laravel::query]
+pub struct AuthPageQuery {
+    #[default]
+    pub tab: String,
+    #[default]
+    pub intended: String,
+}
+
+#[laravel::auth::page(login)]
+pub async fn show(Query(query): Query<AuthPageQuery>, request: Request) -> Page {
+    if !query.intended.is_empty() && query.intended.starts_with('/') && !query.intended.starts_with("//") {
+        if let Ok(session) = request.session() {
+            session.put("url.intended", &query.intended);
+        }
+    }
+
+    let tab = if query.tab == "daftar" {
+        "daftar"
+    } else {
+        "masuk"
+    };
+
+    inertia::render("Auth/Masuk", props! { "tab" => tab })
+}
 
 #[laravel::input]
 #[validate(anyone)]
 pub struct SignupInput {
     #[validate(required, max_length(120))]
     pub name: String,
+    #[transform(lowercase)]
     #[validate(required, email, max_length(255))]
     pub email: String,
-    #[validate(required, min_length(8))]
+    #[validate(required, min_length(8), confirmed)]
     pub password: Password,
 }
 
 #[laravel::input]
 #[validate(anyone)]
 pub struct LoginInput {
+    #[transform(lowercase)]
     #[validate(required, email)]
     pub email: String,
     #[validate(required)]
     pub password: Password,
+    #[serde(default)]
+    pub remember: bool,
 }
 
 pub async fn signup(
     auth: Auth<User>,
+    verification: EmailVerification<User>,
     Valid(input): Valid<SignupInput>,
-) -> laravel::Result<Response> {
+) -> laravel::Result<Redirect> {
     let email = input.email.trim().to_ascii_lowercase();
+    let name = input.name.trim().to_owned();
 
     if User::first_where(User::email.eq(&email)).await?.is_some() {
-        return Ok(Response::new(Json(json!({ "message": "Email sudah terdaftar." })))
-            .with_status(StatusCode::CONFLICT));
+        invalid!(email => "Email sudah terdaftar.");
     }
 
-    let user = match create!(User {
-        name: input.name.trim(),
-        email: &email,
-        email_verified_at: None::<laravel::time::Timestamp>,
-        password: input.password,
+    let created = db::transaction(async |tx| {
+        let user = create!(User {
+            name: &name,
+            email: &email,
+            email_verified_at: None::<laravel::time::Timestamp>,
+            password: input.password,
+        })
+        .await?;
+
+        let org_id = create_personal_organization_tx(tx, user.id, &name).await?;
+        Ok::<(User, u64), laravel::Error>((user, org_id))
     })
-    .await
-    {
-        Ok(user) => user,
-        Err(err) if laravel::db::is_unique_violation(&err) => {
-            return Ok(Response::new(Json(json!({ "message": "Email sudah terdaftar." })))
-                .with_status(StatusCode::CONFLICT));
+    .await;
+
+    let (user, _org_id) = match created {
+        Ok(pair) => pair,
+        Err(err) if db::is_unique_violation(&err) => {
+            invalid!(email => "Email sudah terdaftar.");
         }
         Err(err) => return Err(err),
     };
 
     auth.login(&user).await?;
+    verification.send_link(&user).await?;
 
-    Ok(Response::new(Json(json!({ "user": { "id": user.id, "email": user.email } })))
-        .with_status(StatusCode::CREATED))
+    Ok(Redirect::intended(dashboard::index, ()))
 }
 
 pub async fn login(
     auth: Auth<User>,
     Valid(input): Valid<LoginInput>,
-) -> laravel::Result<Response> {
+) -> laravel::Result<Redirect> {
     let email = input.email.trim().to_ascii_lowercase();
 
-    let user = auth.attempt(&email, &input.password).await?;
+    auth.attempt(&email, &input.password)
+        .remember(input.remember)
+        .await?;
 
-    Ok(Response::new(Json(json!({ "user": { "id": user.id, "email": user.email } }))))
+    Ok(Redirect::intended(dashboard::index, ()))
+}
+
+pub async fn logout(auth: Auth<User>, request: Request) -> laravel::Result<Redirect> {
+    auth.logout().await?;
+    if let Ok(session) = request.session() {
+        session.invalidate()?;
+    }
+    Ok(redirect!(show))
 }
 
 pub async fn google_redirect() -> laravel::Result<Redirect> {
     social::redirect(Provider::new("google"))
 }
 
-pub async fn google_callback(auth: Auth<User>) -> laravel::Result<Response> {
+pub async fn google_callback(auth: Auth<User>) -> laravel::Result<Redirect> {
     let profile = social::user(Provider::new("google")).await?;
     let Some(email) = profile.verified_email() else {
-        return Ok(Response::new(Json(json!({ "message": "Email Google belum terverifikasi." })))
-            .with_status(StatusCode::FORBIDDEN));
+        return Ok(redirect!(show).with("status", "Email Google belum terverifikasi."));
     };
 
     let name = profile.name.as_deref().unwrap_or(email);
     match link_or_create_google_user(email, name, &profile.id).await {
         Ok(user) => {
             auth.login(&user).remember(true).await?;
-            Ok(Response::new(Json(json!({ "user": { "id": user.id, "email": user.email } }))))
+            Ok(Redirect::intended(dashboard::index, ()))
         }
-        Err(AuthError::UnverifiedEmailConflict) => Ok(Response::new(Json(json!({
-            "message": "Email sudah terdaftar tetapi belum terverifikasi. Masuk dengan email dan kata sandi terlebih dahulu."
-        })))
-        .with_status(StatusCode::CONFLICT)),
+        Err(AuthError::UnverifiedEmailConflict) => Ok(redirect!(show).with(
+            "status",
+            "Email sudah terdaftar tetapi belum terverifikasi. Masuk dengan email dan kata sandi terlebih dahulu.",
+        )),
         Err(AuthError::Database(message)) => Err(laravel::Error::msg(message)),
     }
 }
