@@ -168,14 +168,49 @@ async fn announcement_email_recipient_count_claim_idempotency_and_idor(
     app.scope(async || {
         let ann = Announcement::find_or_fail(pub_id).await?;
         assert!(ann.email_dikirim_pada.is_some());
+        let org_id = Event::find_or_fail(ev_a_id).await?.organization_id;
         let dup = claim_and_dispatch_announcement_email(
-            Event::find_or_fail(ev_a_id).await?.organization_id,
+            org_id,
             ev_a_id,
             pub_id,
             owner_a.id,
         )
         .await;
         assert!(matches!(dup, Err(AnnouncementError::Conflict(_))));
+
+        // Zero-recipient event must return Validation 422 without burning email_dikirim_pada.
+        let empty_ev = create!(Event {
+            organization_id: org_id,
+            subdomain: "annempty3b",
+            judul: "Event Kosong",
+            status: "terbit",
+        })
+        .await?;
+        let empty_ann = create_announcement(
+            org_id,
+            empty_ev.id,
+            owner_a.id,
+            AnnouncementInput {
+                judul: "Belum Ada Peserta".to_owned(),
+                isi: "Tunggu peserta mendaftar.".to_owned(),
+                akses: "umum".to_owned(),
+                disematkan: false,
+                kirim_email: false,
+                terbitkan: true,
+            },
+        )
+        .await
+        .map_err(|e| laravel::Error::msg(format!("{e:?}")))?;
+        let zero_err = claim_and_dispatch_announcement_email(
+            org_id,
+            empty_ev.id,
+            empty_ann.id,
+            owner_a.id,
+        )
+        .await;
+        assert!(matches!(zero_err, Err(AnnouncementError::Validation("penerima", _))));
+        let reloaded = Announcement::find_or_fail(empty_ann.id).await?;
+        assert!(reloaded.email_dikirim_pada.is_none());
         Ok(())
     })
     .await

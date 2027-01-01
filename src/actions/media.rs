@@ -109,6 +109,27 @@ pub fn ext_for_mime(mime: &str) -> &'static str {
     }
 }
 
+pub fn sanitize_title_slug(raw: &str) -> String {
+    let cleaned: String = raw
+        .trim()
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || c == '-' || c == '_' || c == '.' {
+                c
+            } else {
+                '-'
+            }
+        })
+        .take(64)
+        .collect();
+    let trimmed = cleaned.trim_matches(['-', '_', '.']);
+    if trimmed.is_empty() {
+        "dokumen".to_owned()
+    } else {
+        trimmed.to_owned()
+    }
+}
+
 pub fn sanitize_file_stem(raw: &str) -> String {
     let base = sanitize_original_name(raw);
     let stem = base

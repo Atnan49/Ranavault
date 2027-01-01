@@ -96,15 +96,22 @@ pub async fn create_document_version(
     let now = laravel::now();
 
     let tx_outcome = db::transaction(async |tx| {
-        // Serialize version allocation per event.
+        // Serialize version allocation per event and re-check editable status inside tx.
         let locked = db::query!(
             tx,
-            "SELECT id FROM events WHERE id = {eid} AND organization_id = {oid} FOR UPDATE"
+            "SELECT status FROM events WHERE id = {eid} AND organization_id = {oid} FOR UPDATE"
         )
         .select_one()
         .await?;
-        if locked.is_none() {
+        let Some(ev_row) = locked else {
             return Ok(Err(DocumentError::NotFound));
+        };
+        let status: String = ev_row.try_get("status")?;
+        if matches!(status.as_str(), "selesai" | "diblokir") {
+            return Ok(Err(DocumentError::Validation(
+                "status",
+                "Event yang sudah selesai atau diblokir bersifat baca saja.".to_owned(),
+            )));
         }
 
         let existing_akses = db::query!(
@@ -191,24 +198,28 @@ pub async fn archive_document(
     let versi = doc.versi;
 
     db::transaction(async |tx| {
-        db::query!(
+        let affected = db::query!(
             tx,
-            "UPDATE event_documents SET diarsipkan_pada = {now}, updated_at = {now} WHERE id = {did} AND event_id = {eid}"
+            "UPDATE event_documents SET diarsipkan_pada = {now}, updated_at = {now}
+             WHERE id = {did} AND event_id = {eid} AND diarsipkan_pada IS NULL"
         )
         .update()
         .await?;
 
-        record_activity_tx(
-            tx,
-            Some(org_id),
-            Some(actor_user_id),
-            "document.archived",
-            "event_document",
-            Some(doc_id),
-            &format!("Dokumen \"{judul}\" v{versi} diarsipkan"),
-            json!({ "event_id": event_id }),
-        )
-        .await
+        if affected == 1 {
+            record_activity_tx(
+                tx,
+                Some(org_id),
+                Some(actor_user_id),
+                "document.archived",
+                "event_document",
+                Some(doc_id),
+                &format!("Dokumen \"{judul}\" v{versi} diarsipkan"),
+                json!({ "event_id": event_id }),
+            )
+            .await?;
+        }
+        Ok::<(), laravel::Error>(())
     })
     .await
     .map_err(|e| DocumentError::Database(e.to_string()))?;

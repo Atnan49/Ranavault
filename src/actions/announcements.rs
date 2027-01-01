@@ -47,24 +47,40 @@ pub fn sanitize_mail_header_text(raw: &str, max_chars: usize) -> String {
 
 pub fn is_valid_simple_email(raw: &str) -> bool {
     let s = raw.trim();
-    if s.is_empty() || s.len() > 255 || s.chars().any(|c| c.is_whitespace() || c.is_control()) {
+    if s.is_empty() || s.len() > 254 || s.chars().any(|c| c.is_whitespace() || c.is_control()) {
         return false;
     }
     let Some((local, domain)) = s.split_once('@') else {
         return false;
     };
-    !local.is_empty()
-        && !domain.is_empty()
-        && !domain.contains('@')
-        && domain.contains('.')
-        && !domain.starts_with('.')
-        && !domain.ends_with('.')
+    if local.is_empty()
+        || local.len() > 64
+        || domain.is_empty()
+        || domain.contains('@')
+        || !domain.contains('.')
+        || domain.starts_with('.')
+        || domain.ends_with('.')
+        || domain.contains("..")
+    {
+        return false;
+    }
+    let labels: Vec<&str> = domain.split('.').collect();
+    if labels.iter().any(|l| {
+        l.is_empty()
+            || l.len() > 63
+            || l.starts_with('-')
+            || l.ends_with('-')
+            || !l.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')
+    }) {
+        return false;
+    }
+    labels.last().is_some_and(|tld| tld.len() >= 2 && tld.chars().all(|c| c.is_ascii_alphabetic()))
 }
 
 pub async fn count_announcement_recipients(event_id: u64) -> laravel::Result<i64> {
     let eid = event_id as i64;
     let row = db::query!(
-        "SELECT COUNT(DISTINCT LOWER(email)) AS cnt
+        "SELECT COUNT(DISTINCT LOWER(BTRIM(email))) AS cnt
          FROM registrations
          WHERE event_id = {eid}
            AND status NOT IN ('kedaluwarsa', 'dibatalkan', 'ditolak')
@@ -79,12 +95,12 @@ pub async fn count_announcement_recipients(event_id: u64) -> laravel::Result<i64
 pub async fn list_announcement_recipient_emails(event_id: u64) -> laravel::Result<Vec<String>> {
     let eid = event_id as i64;
     let rows = db::query!(
-        "SELECT DISTINCT LOWER(email) AS email
+        "SELECT DISTINCT LOWER(BTRIM(email)) AS email
          FROM registrations
          WHERE event_id = {eid}
            AND status NOT IN ('kedaluwarsa', 'dibatalkan', 'ditolak')
            AND kuota_dilepas_pada IS NULL
-         ORDER BY LOWER(email) ASC"
+         ORDER BY LOWER(BTRIM(email)) ASC"
     )
     .select()
     .await?;
@@ -191,9 +207,18 @@ pub async fn update_announcement(
     .map_err(|e| AnnouncementError::Database(e.to_string()))?
     .ok_or(AnnouncementError::NotFound)?;
 
+    if existing.diarsipkan_pada.is_some() {
+        return Err(AnnouncementError::Validation(
+            "status",
+            "Pengumuman yang sudah diarsipkan tidak dapat diubah.".to_owned(),
+        ));
+    }
+
     let now = laravel::now();
     let diterbitkan_pada = if input.terbitkan {
         existing.diterbitkan_pada.or(Some(now.clone().into()))
+    } else if existing.email_dikirim_pada.is_none() {
+        None
     } else {
         existing.diterbitkan_pada
     };
@@ -311,6 +336,13 @@ pub async fn claim_and_dispatch_announcement_email(
         .await
         .map_err(|e| AnnouncementError::Database(e.to_string()))?;
 
+    if recipients <= 0 {
+        return Err(AnnouncementError::Validation(
+            "penerima",
+            "Belum ada peserta aktif yang dapat menerima email pengumuman.".to_owned(),
+        ));
+    }
+
     let aid = ann_id as i64;
     let eid = event_id as i64;
     let now = laravel::now();
@@ -363,7 +395,7 @@ pub async fn claim_and_dispatch_announcement_email(
     {
         // Compensate claim so the organizer can retry if enqueue fails.
         let _ = db::query!(
-            "UPDATE announcements SET email_dikirim_pada = NULL WHERE id = {aid} AND event_id = {eid}"
+            "UPDATE announcements SET email_dikirim_pada = NULL, kirim_email = FALSE WHERE id = {aid} AND event_id = {eid}"
         )
         .update()
         .await;

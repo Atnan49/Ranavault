@@ -8,7 +8,7 @@ use super::{
 };
 use crate::actions::documents::{find_public_document_by_token, load_public_documents_grouped};
 use crate::actions::events::{EventPhase, contrast_text_for_hex};
-use crate::actions::media::{ext_for_mime, sanitize_file_stem};
+use crate::actions::media::{ext_for_mime, sanitize_title_slug};
 
 fn format_size(bytes: i64) -> String {
     if bytes >= 1024 * 1024 {
@@ -164,9 +164,15 @@ pub async fn download(Params((subdomain, token)): Params<(String, String)>) -> l
         .await?
         .or_abort(404)?;
 
-    let bytes = storage::get(&media.path).await?;
+    let bytes = match storage::get(&media.path).await {
+        Ok(b) => b,
+        Err(err) => {
+            tracing::warn!(path = %media.path, error = %err, "public document missing in storage");
+            return Err(laravel::abort(404));
+        }
+    };
     let ext = ext_for_mime(&media.mime_type);
-    let stem = sanitize_file_stem(&doc.judul);
+    let stem = sanitize_title_slug(&doc.judul);
     let disposition_kind = if media.mime_type == "application/pdf" {
         "attachment"
     } else {

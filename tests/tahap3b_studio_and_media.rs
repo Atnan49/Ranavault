@@ -213,6 +213,21 @@ async fn draft_media_isolation_revisions_validation_and_end_date_shortening(
                 .expect("branding");
             assert!(b.draft_json.is_some());
 
+            // Restore revision containing a cross-org media token must be rejected.
+            let poisoned_rev = create!(EventBrandingRevision {
+                event_id: ev_a.id,
+                versi: 99,
+                snapshot_json: json!({
+                    "gaya_linimasa": "kartu",
+                    "section_styles_json": {
+                        "kategori": { "tampil": true, "mode": "image", "media_token": mascot_b.public_token }
+                    }
+                }),
+            })
+            .await?;
+            let bad_restore = restore_branding_revision(org_a.id, ev_a.id, poisoned_rev.id).await;
+            assert!(matches!(bad_restore, Err(BrandingError::Validation(_, _))));
+
             Ok::<_, laravel::Error>((
                 owner_a,
                 ev_a.id,

@@ -592,14 +592,14 @@ export default function EventKategori({
                                                                 <div className="flex gap-3">
                                                                     <button
                                                                         type="button"
-                                                                        className="min-h-[36px] text-[var(--accent)] hover:underline"
+                                                                        className="inline-flex min-h-[44px] items-center text-[var(--accent)] hover:underline"
                                                                         onClick={() => startEditWave(cat.id, w)}
                                                                     >
                                                                         Ubah
                                                                     </button>
                                                                     <button
                                                                         type="button"
-                                                                        className="min-h-[36px] text-[var(--danger)] hover:underline"
+                                                                        className="inline-flex min-h-[44px] items-center text-[var(--danger)] hover:underline"
                                                                         onClick={() => {
                                                                             if (window.confirm(`Hapus gelombang "${w.nama}"?`)) {
                                                                                 router.delete(

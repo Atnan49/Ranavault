@@ -70,7 +70,6 @@ pub async fn load_documents_json(event_id: u64, org_id: u64) -> laravel::Result<
             "mime_type": media.as_ref().map(|m| m.mime_type.clone()),
             "size_bytes": media.as_ref().map(|m| m.size_bytes).unwrap_or(0),
             "original_name": media.as_ref().map(|m| m.original_name.clone()),
-            "public_token": media.as_ref().map(|m| m.public_token.clone()),
             "updated_at": doc.updated_at.to_string(),
         }));
     }
@@ -125,10 +124,13 @@ pub async fn store(
         Err(_) => return Err(laravel::abort(404)),
     };
     if let Err(err) = ensure_editable(&event) {
-        return map_doc_err(
-            is_inertia,
-            DocumentError::Validation("status", format!("{err:?}")),
-        );
+        let msg = match err {
+            crate::actions::events::EventActionError::Validation(_, m) => m,
+            crate::actions::events::EventActionError::Forbidden(m) => m.to_owned(),
+            crate::actions::events::EventActionError::Conflict(m) => m,
+            _ => "Event tidak dapat diubah.".to_owned(),
+        };
+        return map_doc_err(is_inertia, DocumentError::Validation("status", msg));
     }
 
     let akses = input.akses.trim().to_ascii_lowercase();
@@ -214,7 +216,13 @@ pub async fn download_app(Params((event_id, doc_id)): Params<(u64, u64)>) -> lar
         .await?
         .or_abort(404)?;
 
-    let bytes = storage::get(&media.path).await?;
+    let bytes = match storage::get(&media.path).await {
+        Ok(b) => b,
+        Err(err) => {
+            tracing::warn!(path = %media.path, error = %err, "organizer document missing in storage");
+            return Err(laravel::abort(404));
+        }
+    };
     let ext = ext_for_mime(&media.mime_type);
     let stem = sanitize_file_stem(&media.original_name);
     let filename = format!("{stem}-v{}.{ext}", doc.versi);

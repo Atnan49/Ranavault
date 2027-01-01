@@ -75,7 +75,7 @@ export interface DocumentRecord {
     mime_type: string | null;
     size_bytes: number;
     original_name: string | null;
-    public_token: string | null;
+    public_token?: string | null;
     updated_at: string;
 }
 

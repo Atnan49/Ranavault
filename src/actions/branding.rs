@@ -25,7 +25,7 @@ pub const VALID_DECO_POSITIONS: [&str; 4] = [
 
 pub const VALID_DECO_MOTIONS: [&str; 2] = ["diam", "lembut"];
 
-pub const ALLOWED_ISTILAH_KEYS: [&str; 8] = [
+pub const ALLOWED_ISTILAH_KEYS: [&str; 10] = [
     "kategori_label",
     "daftar_label",
     "cta_label",
@@ -34,6 +34,8 @@ pub const ALLOWED_ISTILAH_KEYS: [&str; 8] = [
     "pengumuman_label",
     "faq_label",
     "kontak_label",
+    "sebutan_peserta",
+    "pesan_sukses",
 ];
 
 #[derive(Debug, Clone, Copy)]
@@ -162,40 +164,43 @@ pub fn is_valid_studio_upload_slot(slot: &str) -> bool {
     false
 }
 
-async fn assert_public_studio_media_token(
+async fn check_studio_media_tokens_tx(
+    tx: &mut db::Transaction<'_>,
     org_id: u64,
-    token: &str,
-    field: &'static str,
-) -> Result<String, BrandingError> {
-    let tok = token.trim();
-    if tok.len() < 16 || tok.len() > 80 {
-        return Err(BrandingError::Validation(
-            field,
-            "Token gambar tidak valid.".to_owned(),
-        ));
-    }
+    tokens: &[(&'static str, String)],
+) -> Result<(), BrandingError> {
     let oid = org_id as i64;
-    let row = db::query!(
-        "SELECT mf.id FROM media_files mf
-         WHERE mf.public_token = {tok}
-           AND mf.organization_id = {oid}
-           AND mf.is_public = TRUE
-           AND mf.mime_type IN ('image/png', 'image/jpeg', 'image/webp')
-           AND NOT EXISTS (SELECT 1 FROM events eq WHERE eq.qris_media_id = mf.id)
-           AND NOT EXISTS (SELECT 1 FROM event_documents ed WHERE ed.media_file_id = mf.id)
-         LIMIT 1"
-    )
-    .select_one()
-    .await
-    .map_err(|e| BrandingError::Database(e.to_string()))?;
+    for (field, raw_tok) in tokens {
+        let tok = raw_tok.trim();
+        if tok.len() < 16 || tok.len() > 80 {
+            return Err(BrandingError::Validation(
+                field,
+                "Token gambar tidak valid.".to_owned(),
+            ));
+        }
+        let row = db::query!(
+            tx,
+            "SELECT mf.id FROM media_files mf
+             WHERE mf.public_token = {tok}
+               AND mf.organization_id = {oid}
+               AND mf.is_public = TRUE
+               AND mf.mime_type IN ('image/png', 'image/jpeg', 'image/webp')
+               AND NOT EXISTS (SELECT 1 FROM events eq WHERE eq.qris_media_id = mf.id)
+               AND NOT EXISTS (SELECT 1 FROM event_documents ed WHERE ed.media_file_id = mf.id)
+             LIMIT 1"
+        )
+        .select_one()
+        .await
+        .map_err(|e| BrandingError::Database(e.to_string()))?;
 
-    if row.is_none() {
-        return Err(BrandingError::Validation(
-            field,
-            "Gambar tidak ditemukan atau tidak boleh dipakai di studio.".to_owned(),
-        ));
+        if row.is_none() {
+            return Err(BrandingError::Validation(
+                field,
+                "Gambar tidak ditemukan atau tidak boleh dipakai di studio.".to_owned(),
+            ));
+        }
     }
-    Ok(tok.to_owned())
+    Ok(())
 }
 
 fn sanitize_istilah(raw: Option<&Value>) -> Value {
@@ -203,7 +208,8 @@ fn sanitize_istilah(raw: Option<&Value>) -> Value {
     if let Some(obj) = raw.and_then(Value::as_object) {
         for &key in &ALLOWED_ISTILAH_KEYS {
             if let Some(val) = obj.get(key).and_then(Value::as_str) {
-                let cleaned: String = val.trim().chars().take(40).collect();
+                let max_len = if key == "pesan_sukses" { 200 } else { 40 };
+                let cleaned: String = val.trim().chars().take(max_len).collect();
                 if !cleaned.is_empty() {
                     out.insert(key.to_owned(), Value::String(cleaned));
                 }
@@ -213,7 +219,10 @@ fn sanitize_istilah(raw: Option<&Value>) -> Value {
     Value::Object(out)
 }
 
-pub async fn validate_studio_snapshot(org_id: u64, raw: &Value) -> Result<Value, BrandingError> {
+fn parse_studio_snapshot_syntax(
+    raw: &Value,
+) -> Result<(Value, Vec<(&'static str, String)>), BrandingError> {
+    let mut tokens_to_check = Vec::new();
     let gaya = raw
         .get("gaya_linimasa")
         .and_then(Value::as_str)
@@ -282,16 +291,17 @@ pub async fn validate_studio_snapshot(org_id: u64, raw: &Value) -> Result<Value,
                     let tok = entry
                         .get("media_token")
                         .and_then(Value::as_str)
-                        .unwrap_or("");
-                    let valid_tok =
-                        assert_public_studio_media_token(org_id, tok, "section_styles_json").await?;
+                        .unwrap_or("")
+                        .trim()
+                        .to_owned();
+                    tokens_to_check.push(("section_styles_json", tok.clone()));
                     let scrim = entry
                         .get("scrim")
                         .and_then(Value::as_i64)
-                        .unwrap_or(55)
-                        .clamp(20, 85);
+                        .unwrap_or(65)
+                        .clamp(60, 85);
                     clean_entry.insert("mode".to_owned(), json!("image"));
-                    clean_entry.insert("media_token".to_owned(), json!(valid_tok));
+                    clean_entry.insert("media_token".to_owned(), json!(tok));
                     clean_entry.insert("scrim".to_owned(), json!(scrim));
                 }
                 _ => {
@@ -328,9 +338,10 @@ pub async fn validate_studio_snapshot(org_id: u64, raw: &Value) -> Result<Value,
                 let tok = obj
                     .get("media_token")
                     .and_then(Value::as_str)
-                    .unwrap_or("");
-                let valid_tok =
-                    assert_public_studio_media_token(org_id, tok, "decorations_json").await?;
+                    .unwrap_or("")
+                    .trim()
+                    .to_owned();
+                tokens_to_check.push(("decorations_json", tok.clone()));
                 let posisi = obj
                     .get("posisi")
                     .and_then(Value::as_str)
@@ -354,7 +365,7 @@ pub async fn validate_studio_snapshot(org_id: u64, raw: &Value) -> Result<Value,
                     ));
                 }
                 clean_items.push(json!({
-                    "media_token": valid_tok,
+                    "media_token": tok,
                     "posisi": posisi,
                     "gerak": gerak,
                 }));
@@ -367,13 +378,61 @@ pub async fn validate_studio_snapshot(org_id: u64, raw: &Value) -> Result<Value,
 
     let istilah = sanitize_istilah(raw.get("istilah_json"));
 
-    Ok(json!({
-        "gaya_linimasa": gaya,
-        "section_styles_json": Value::Object(styles_out),
-        "decorations_json": Value::Object(decos_out),
-        "section_order_json": order,
-        "istilah_json": istilah,
-    }))
+    Ok((
+        json!({
+            "gaya_linimasa": gaya,
+            "section_styles_json": Value::Object(styles_out),
+            "decorations_json": Value::Object(decos_out),
+            "section_order_json": order,
+            "istilah_json": istilah,
+        }),
+        tokens_to_check,
+    ))
+}
+
+async fn validate_studio_snapshot_tx(
+    tx: &mut db::Transaction<'_>,
+    org_id: u64,
+    raw: &Value,
+) -> Result<Value, BrandingError> {
+    let (snapshot, tokens) = parse_studio_snapshot_syntax(raw)?;
+    check_studio_media_tokens_tx(tx, org_id, &tokens).await?;
+    Ok(snapshot)
+}
+
+pub async fn validate_studio_snapshot(org_id: u64, raw: &Value) -> Result<Value, BrandingError> {
+    let (snapshot, tokens) = parse_studio_snapshot_syntax(raw)?;
+    let oid = org_id as i64;
+    for (field, raw_tok) in tokens {
+        let tok = raw_tok.trim();
+        if tok.len() < 16 || tok.len() > 80 {
+            return Err(BrandingError::Validation(
+                field,
+                "Token gambar tidak valid.".to_owned(),
+            ));
+        }
+        let row = db::query!(
+            "SELECT mf.id FROM media_files mf
+             WHERE mf.public_token = {tok}
+               AND mf.organization_id = {oid}
+               AND mf.is_public = TRUE
+               AND mf.mime_type IN ('image/png', 'image/jpeg', 'image/webp')
+               AND NOT EXISTS (SELECT 1 FROM events eq WHERE eq.qris_media_id = mf.id)
+               AND NOT EXISTS (SELECT 1 FROM event_documents ed WHERE ed.media_file_id = mf.id)
+             LIMIT 1"
+        )
+        .select_one()
+        .await
+        .map_err(|e| BrandingError::Database(e.to_string()))?;
+
+        if row.is_none() {
+            return Err(BrandingError::Validation(
+                field,
+                "Gambar tidak ditemukan atau tidak boleh dipakai di studio.".to_owned(),
+            ));
+        }
+    }
+    Ok(snapshot)
 }
 
 pub fn live_snapshot_from_branding(b: &EventBranding) -> Value {
@@ -394,21 +453,49 @@ pub async fn save_branding_draft(
     let event = load_org_event(org_id, event_id).await?;
     ensure_editable(&event)?;
 
-    let validated = validate_studio_snapshot(org_id, &raw).await?;
-    let draft_str = serde_json::to_string(&validated).unwrap_or_else(|_| "{}".to_owned());
     let eid = event_id as i64;
+    let oid = org_id as i64;
     let now = laravel::now();
 
-    db::query!(
-        "INSERT INTO event_brandings (event_id, template_slug, draft_json, istilah_json, created_at, updated_at)
-         VALUES ({eid}, (SELECT jenis FROM events WHERE id = {eid}), {draft_str}::jsonb, '{{}}'::jsonb, {now}, {now})
-         ON CONFLICT (event_id) DO UPDATE SET draft_json = EXCLUDED.draft_json, updated_at = EXCLUDED.updated_at"
-    )
-    .statement()
+    let tx_outcome = db::transaction(async |tx| {
+        let locked = db::query!(
+            tx,
+            "SELECT status FROM events WHERE id = {eid} AND organization_id = {oid} FOR UPDATE"
+        )
+        .select_one()
+        .await?;
+        let Some(row) = locked else {
+            return Ok(Err(BrandingError::NotFound));
+        };
+        let status: String = row.try_get("status")?;
+        if matches!(status.as_str(), "selesai" | "diblokir") {
+            return Ok(Err(BrandingError::Validation(
+                "status",
+                "Event yang sudah selesai atau diblokir bersifat baca saja.".to_owned(),
+            )));
+        }
+
+        let validated = match validate_studio_snapshot_tx(tx, org_id, &raw).await {
+            Ok(v) => v,
+            Err(err) => return Ok(Err(err)),
+        };
+        let draft_str = serde_json::to_string(&validated).unwrap_or_else(|_| "{}".to_owned());
+
+        db::query!(
+            tx,
+            "INSERT INTO event_brandings (event_id, template_slug, draft_json, istilah_json, created_at, updated_at)
+             VALUES ({eid}, (SELECT jenis FROM events WHERE id = {eid}), {draft_str}::jsonb, '{{}}'::jsonb, {now}, {now})
+             ON CONFLICT (event_id) DO UPDATE SET draft_json = EXCLUDED.draft_json, updated_at = EXCLUDED.updated_at"
+        )
+        .statement()
+        .await?;
+
+        Ok::<Result<Value, BrandingError>, laravel::Error>(Ok(validated))
+    })
     .await
     .map_err(|e| BrandingError::Database(e.to_string()))?;
 
-    Ok(validated)
+    tx_outcome
 }
 
 pub async fn publish_branding(
@@ -419,50 +506,13 @@ pub async fn publish_branding(
     let event = load_org_event(org_id, event_id).await?;
     ensure_editable(&event)?;
 
-    let branding_opt = EventBranding::first_where(EventBranding::event_id.eq(event_id))
-        .await
-        .map_err(|e| BrandingError::Database(e.to_string()))?;
-    let source = branding_opt
-        .as_ref()
-        .and_then(|b| b.draft_json.clone())
-        .or_else(|| branding_opt.as_ref().map(live_snapshot_from_branding))
-        .unwrap_or_else(|| json!({}));
-    let validated = validate_studio_snapshot(org_id, &source).await?;
-
-    let gaya = validated
-        .get("gaya_linimasa")
-        .and_then(Value::as_str)
-        .unwrap_or("kartu")
-        .to_owned();
-    let styles_val = validated
-        .get("section_styles_json")
-        .cloned()
-        .unwrap_or_else(|| json!({}));
-    let decos_val = validated
-        .get("decorations_json")
-        .cloned()
-        .unwrap_or_else(|| json!({}));
-    let order_val = validated
-        .get("section_order_json")
-        .cloned()
-        .unwrap_or_else(|| json!(VALID_SECTIONS));
-    let istilah_val = validated
-        .get("istilah_json")
-        .cloned()
-        .unwrap_or_else(|| json!({}));
-
-    let styles_str = serde_json::to_string(&styles_val).unwrap_or_else(|_| "{}".to_owned());
-    let decos_str = serde_json::to_string(&decos_val).unwrap_or_else(|_| "{}".to_owned());
-    let order_str = serde_json::to_string(&order_val).unwrap_or_else(|_| "[]".to_owned());
-    let istilah_str = serde_json::to_string(&istilah_val).unwrap_or_else(|_| "{}".to_owned());
-    let snap_str = serde_json::to_string(&validated).unwrap_or_else(|_| "{}".to_owned());
-
     let eid = event_id as i64;
     let oid = org_id as i64;
     let uid = actor_user_id as i64;
     let now = laravel::now();
 
-    let rev_id: u64 = db::transaction(async |tx| {
+    // Lock the event row first, then read draft_json inside the transaction to prevent TOCTOU overwrite.
+    let tx_outcome = db::transaction(async |tx| {
         let locked = db::query!(
             tx,
             "SELECT status FROM events WHERE id = {eid} AND organization_id = {oid} FOR UPDATE"
@@ -470,12 +520,78 @@ pub async fn publish_branding(
         .select_one()
         .await?;
         let Some(row) = locked else {
-            return Err(laravel::Error::msg("EVENT_NOT_FOUND"));
+            return Ok(Err(BrandingError::NotFound));
         };
         let status: String = row.try_get("status")?;
         if matches!(status.as_str(), "selesai" | "diblokir") {
-            return Err(laravel::Error::msg("EVENT_READ_ONLY"));
+            return Ok(Err(BrandingError::Validation(
+                "status",
+                "Event yang sudah selesai atau diblokir bersifat baca saja.".to_owned(),
+            )));
         }
+
+        let brand_row = db::query!(
+            tx,
+            "SELECT gaya_linimasa, section_styles_json, decorations_json, section_order_json, istilah_json, draft_json
+             FROM event_brandings WHERE event_id = {eid} FOR UPDATE"
+        )
+        .select_one()
+        .await?;
+
+        let source = if let Some(b) = brand_row {
+            let draft: Option<Value> = b.try_get("draft_json")?;
+            if let Some(d) = draft {
+                d
+            } else {
+                let gaya_cur: String = b.try_get("gaya_linimasa")?;
+                let styles_cur: Value = b.try_get("section_styles_json")?;
+                let decos_cur: Value = b.try_get("decorations_json")?;
+                let order_cur: Value = b.try_get("section_order_json")?;
+                let istilah_cur: Value = b.try_get("istilah_json")?;
+                json!({
+                    "gaya_linimasa": gaya_cur,
+                    "section_styles_json": styles_cur,
+                    "decorations_json": decos_cur,
+                    "section_order_json": normalize_section_order(Some(&order_cur)),
+                    "istilah_json": istilah_cur,
+                })
+            }
+        } else {
+            json!({})
+        };
+
+        let validated = match validate_studio_snapshot_tx(tx, org_id, &source).await {
+            Ok(v) => v,
+            Err(err) => return Ok(Err(err)),
+        };
+
+        let gaya = validated
+            .get("gaya_linimasa")
+            .and_then(Value::as_str)
+            .unwrap_or("kartu")
+            .to_owned();
+        let styles_val = validated
+            .get("section_styles_json")
+            .cloned()
+            .unwrap_or_else(|| json!({}));
+        let decos_val = validated
+            .get("decorations_json")
+            .cloned()
+            .unwrap_or_else(|| json!({}));
+        let order_val = validated
+            .get("section_order_json")
+            .cloned()
+            .unwrap_or_else(|| json!(VALID_SECTIONS));
+        let istilah_val = validated
+            .get("istilah_json")
+            .cloned()
+            .unwrap_or_else(|| json!({}));
+
+        let styles_str = serde_json::to_string(&styles_val).unwrap_or_else(|_| "{}".to_owned());
+        let decos_str = serde_json::to_string(&decos_val).unwrap_or_else(|_| "{}".to_owned());
+        let order_str = serde_json::to_string(&order_val).unwrap_or_else(|_| "[]".to_owned());
+        let istilah_str = serde_json::to_string(&istilah_val).unwrap_or_else(|_| "{}".to_owned());
+        let snap_str = serde_json::to_string(&validated).unwrap_or_else(|_| "{}".to_owned());
 
         let ver_row = db::query!(
             tx,
@@ -545,23 +661,12 @@ pub async fn publish_branding(
         )
         .await?;
 
-        Ok::<u64, laravel::Error>(rid as u64)
+        Ok::<Result<u64, BrandingError>, laravel::Error>(Ok(rid as u64))
     })
     .await
-    .map_err(|e| {
-        let msg = e.to_string();
-        if msg.contains("EVENT_NOT_FOUND") {
-            BrandingError::NotFound
-        } else if msg.contains("EVENT_READ_ONLY") {
-            BrandingError::Validation(
-                "status",
-                "Event yang sudah selesai atau diblokir bersifat baca saja.".to_owned(),
-            )
-        } else {
-            BrandingError::Database(msg)
-        }
-    })?;
+    .map_err(|e| BrandingError::Database(e.to_string()))?;
 
+    let rev_id = tx_outcome?;
     EventBrandingRevision::find(rev_id)
         .await
         .map_err(|e| BrandingError::Database(e.to_string()))?
@@ -584,7 +689,7 @@ pub async fn restore_branding_revision(
     .map_err(|e| BrandingError::Database(e.to_string()))?
     .ok_or(BrandingError::NotFound)?;
 
-    let draft = json!({
+    let raw_draft = json!({
         "gaya_linimasa": rev
             .snapshot_json
             .get("gaya_linimasa")
@@ -607,14 +712,19 @@ pub async fn restore_branding_revision(
         "istilah_json": sanitize_istilah(rev.snapshot_json.get("istilah_json")),
     });
 
+    // Re-validate every media_token, preset, and rule before restoring to draft_json.
+    let draft = validate_studio_snapshot(org_id, &raw_draft).await?;
+
     let draft_str = serde_json::to_string(&draft).unwrap_or_else(|_| "{}".to_owned());
     let eid = event_id as i64;
     let now = laravel::now();
 
     db::query!(
-        "UPDATE event_brandings SET draft_json = {draft_str}::jsonb, updated_at = {now} WHERE event_id = {eid}"
+        "INSERT INTO event_brandings (event_id, template_slug, draft_json, istilah_json, created_at, updated_at)
+         VALUES ({eid}, (SELECT jenis FROM events WHERE id = {eid}), {draft_str}::jsonb, '{{}}'::jsonb, {now}, {now})
+         ON CONFLICT (event_id) DO UPDATE SET draft_json = EXCLUDED.draft_json, updated_at = EXCLUDED.updated_at"
     )
-    .update()
+    .statement()
     .await
     .map_err(|e| BrandingError::Database(e.to_string()))?;
 

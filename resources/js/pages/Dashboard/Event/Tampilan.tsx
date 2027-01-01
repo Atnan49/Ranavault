@@ -50,6 +50,11 @@ const ISTILAH_FIELDS: Array<{ key: string; label: string; placeholder: string }>
     { key: 'kontak_label', label: 'Judul bagian kontak', placeholder: 'Kontak panitia' },
 ];
 
+function readXsrfToken(): string | null {
+    const match = document.cookie.match(/(?:^|;\s*)XSRF-TOKEN=([^;]+)/);
+    return match ? decodeURIComponent(match[1]) : null;
+}
+
 export default function EventTampilan({
     event,
     branding,
@@ -119,22 +124,31 @@ export default function EventTampilan({
         setNotice(null);
         const body = new FormData();
         body.append('file', file);
-        const csrfMeta = document.querySelector('meta[name="csrf-token"]')?.getAttribute('content');
+        const xsrf = readXsrfToken();
+        const headers: Record<string, string> = {
+            Accept: 'application/json',
+            'X-Requested-With': 'XMLHttpRequest',
+        };
+        if (xsrf) headers['X-XSRF-TOKEN'] = xsrf;
         try {
             const res = await fetch(`/dashboard/event/${event.id}/media/${slot}`, {
                 method: 'POST',
-                headers: csrfMeta
-                    ? { 'X-CSRF-TOKEN': csrfMeta, Accept: 'application/json' }
-                    : { Accept: 'application/json' },
+                headers,
                 body,
                 credentials: 'same-origin',
             });
-            const data = (await res.json()) as {
-                public_token?: string;
-                message?: string;
-            };
+            const rawText = await res.text();
+            let data: { public_token?: string; message?: string } = {};
+            try {
+                data = JSON.parse(rawText) as { public_token?: string; message?: string };
+            } catch {
+                // Non-JSON error response (e.g. 403/413 HTML body).
+            }
             if (!res.ok || !data.public_token) {
-                setUploadErr(data.message ?? 'Gagal mengunggah gambar (PNG/JPG/WebP maks. 2 MB).');
+                setUploadErr(
+                    data.message ??
+                        `Gagal mengunggah gambar (HTTP ${res.status}). Pastikan PNG/JPG/WebP maks. 2 MB.`,
+                );
                 return;
             }
             onDone(data.public_token);
@@ -147,7 +161,7 @@ export default function EventTampilan({
     const handleBgUpload = (sec: string, e: ChangeEvent<HTMLInputElement>) => {
         const file = e.target.files?.[0] ?? null;
         void uploadStudioImage(`bg_${sec}`, file, (token) => {
-            updateSectionStyle(sec, { mode: 'image', media_token: token, scrim: styles[sec]?.scrim ?? 55 });
+            updateSectionStyle(sec, { mode: 'image', media_token: token, scrim: Math.max(60, styles[sec]?.scrim ?? 65) });
         });
         e.target.value = '';
     };
@@ -211,7 +225,7 @@ export default function EventTampilan({
         router.post(
             `/dashboard/event/${event.id}/tampilan/kembalikan/${rev.id}`,
             {},
-            { preserveScroll: false },
+            { preserveScroll: false, preserveState: false },
         );
     };
 
@@ -443,15 +457,15 @@ export default function EventTampilan({
                                                             className="block min-h-[44px] w-full text-[13px]"
                                                         />
                                                         <label htmlFor={`bg-scrim-${sec}`} className="rv-label">
-                                                            Kepekatan lapisan gelap ({entry.scrim ?? 55}%)
+                                                            Kepekatan lapisan gelap ({entry.scrim ?? 65}%)
                                                         </label>
                                                         <input
                                                             id={`bg-scrim-${sec}`}
                                                             type="range"
-                                                            min={20}
+                                                            min={60}
                                                             max={85}
                                                             disabled={isReadOnly}
-                                                            value={entry.scrim ?? 55}
+                                                            value={Math.max(60, entry.scrim ?? 65)}
                                                             onChange={(e) =>
                                                                 updateSectionStyle(sec, {
                                                                     scrim: Number(e.target.value),
@@ -469,7 +483,7 @@ export default function EventTampilan({
                                                         Hiasan sudut ({secDecos.length}/2)
                                                     </span>
                                                     {!isReadOnly && secDecos.length < 2 ? (
-                                                        <label className="rv-btn-secondary cursor-pointer text-[13px]">
+                                                        <label className="rv-btn-secondary cursor-pointer text-[13px] focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-[var(--accent)]">
                                                             Tambah hiasan
                                                             <input
                                                                 type="file"

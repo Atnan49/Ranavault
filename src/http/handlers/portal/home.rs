@@ -13,6 +13,14 @@ use crate::actions::events::{EventPhase, contrast_text_for_hex, parse_hex_color}
 use crate::actions::media::ext_for_mime;
 use crate::models::{Announcement, Category, EventSection, MediaFile, PriceWave, Template};
 
+fn is_safe_media_token(tok: &str) -> bool {
+    tok.len() >= 16
+        && tok.len() <= 80
+        && tok
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_'))
+}
+
 fn section_label(istilah: Option<&Value>, key: &str, default: &str) -> String {
     istilah
         .and_then(|v| v.get(key))
@@ -78,13 +86,13 @@ fn build_section_wrapper(
             if let Some(tok) = style_obj
                 .and_then(|v| v.get("media_token"))
                 .and_then(Value::as_str)
-                .filter(|t| t.len() >= 16)
+                .filter(|t| is_safe_media_token(t))
             {
                 let scrim = style_obj
                     .and_then(|v| v.get("scrim"))
                     .and_then(Value::as_i64)
-                    .unwrap_or(55)
-                    .clamp(20, 85);
+                    .unwrap_or(65)
+                    .clamp(60, 85);
                 let alpha = format!("{:.2}", scrim as f64 / 100.0);
                 let tok_esc = escape_html(tok);
                 classes.push_str(" block-styled block-image");
@@ -102,12 +110,13 @@ fn build_section_wrapper(
     let mut deco_html = String::new();
     if let Some(arr) = decos.and_then(|d| d.get(sec_key)).and_then(Value::as_array) {
         for item in arr.iter().take(2) {
-            let Some(tok) = item.get("media_token").and_then(Value::as_str) else {
+            let Some(tok) = item
+                .get("media_token")
+                .and_then(Value::as_str)
+                .filter(|t| is_safe_media_token(t))
+            else {
                 continue;
             };
-            if tok.len() < 16 {
-                continue;
-            }
             let pos = item
                 .get("posisi")
                 .and_then(Value::as_str)
@@ -407,7 +416,12 @@ pub async fn show(Params(subdomain): Params<String>) -> laravel::Result<Response
         let mut items = String::new();
         for ann in top_anns {
             let a_title = escape_html(&ann.judul);
-            let a_excerpt = escape_html(&ann.isi.chars().take(120).collect::<String>());
+            let excerpt_raw = if ann.isi.chars().count() > 120 {
+                format!("{}...", ann.isi.chars().take(120).collect::<String>())
+            } else {
+                ann.isi.clone()
+            };
+            let a_excerpt = escape_html(&excerpt_raw);
             let badge = if ann.disematkan {
                 r#"<span class="badge-pin">Disematkan</span> "#
             } else {
@@ -513,7 +527,22 @@ pub async fn show(Params(subdomain): Params<String>) -> laravel::Result<Response
         _ => "inter:400,500,600",
     };
 
-    let header_cta = format!(r##"<a href="#kategori" class="btn-primary">{cta_label}</a>"##);
+    let twitter_meta = if poster_tok.is_some() {
+        r#"<meta name="twitter:card" content="summary_large_image">"#
+    } else {
+        ""
+    };
+    let kategori_visible = section_is_visible(styles_val, "kategori", true);
+    let header_cta = if kategori_visible {
+        format!(r##"<a href="#kategori" class="btn-primary">{cta_label}</a>"##)
+    } else {
+        String::new()
+    };
+    let hero_cta = if kategori_visible {
+        format!(r##"<a href="#kategori" class="btn-primary">{cta_label}</a>"##)
+    } else {
+        String::new()
+    };
     let header_html = render_portal_nav(&organizer, &logo_html, "beranda", &header_cta);
 
     let html = format!(
@@ -529,7 +558,7 @@ pub async fn show(Params(subdomain): Params<String>) -> laravel::Result<Response
 <meta property="og:type" content="website">
 <meta property="og:url" content="{canonical_url}">
 {og_image_meta}
-<meta name="twitter:card" content="summary_large_image">
+{twitter_meta}
 <link rel="preconnect" href="https://fonts.bunny.net">
 <link rel="stylesheet" href="https://fonts.bunny.net/css?family={bunny_font}&display=swap">
 <style>
@@ -556,7 +585,8 @@ body {{ margin: 0; font-family: {font_css}; background: var(--surface); color: v
 .hero-poster img {{ width: 100%; height: auto; border-radius: 12px; border: 1px solid var(--line); display: block; }}
 .block {{ margin: 36px 0; position: relative; overflow: hidden; border-radius: 16px; }}
 .block-styled {{ padding: 28px; }}
-.block-styled .cat-card, .block-styled .summary-row, .block-styled .faq-item, .block-styled .contact-list, .block-styled .timeline li {{ color: #15171A; }}
+.block-styled .cat-card, .block-styled .summary-row, .block-styled .faq-item, .block-styled .contact-list, .block-styled .timeline-kartu li, .block-styled .timeline-jalur li {{ color: #15171A; }}
+.block-styled .timeline-garis .tl-date, .block-styled .muted {{ color: var(--sec-muted, var(--muted)); }}
 .block-styled .inline-link {{ color: inherit; text-decoration: underline; }}
 .block-scrim {{ position: absolute; inset: 0; pointer-events: none; z-index: 0; }}
 .block-inner {{ position: relative; z-index: 1; }}
@@ -618,7 +648,7 @@ button {{ min-height: 44px; padding: 10px 18px; border-radius: 8px; border: 1px 
 <h1>{title}</h1>
 <p class="hero-desc">{desc}</p>
 <p class="hero-meta">{meta_line}</p>
-<a href="#kategori" class="btn-primary">{cta_label}</a>
+{hero_cta}
 </div>
 {poster_html}
 </section>

@@ -73,6 +73,7 @@ pub async fn load_announcements_json(event_id: u64) -> laravel::Result<Vec<Value
                 "diterbitkan_pada": a.diterbitkan_pada.map(|t| t.to_string()),
                 "email_dikirim_pada": a.email_dikirim_pada.map(|t| t.to_string()),
                 "diarsipkan_pada": a.diarsipkan_pada.map(|t| t.to_string()),
+                "updated_at": a.updated_at.to_string(),
             })
         })
         .collect())

@@ -43,7 +43,7 @@ pub fn escape_html(value: &str) -> String {
 
 pub fn portal_scheme() -> &'static str {
     let cfg = laravel::config();
-    if cfg.app.url.starts_with("https://") {
+    if cfg.app.url.to_ascii_lowercase().starts_with("https://") {
         "https"
     } else {
         "http"

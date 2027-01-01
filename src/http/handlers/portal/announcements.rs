@@ -46,6 +46,7 @@ pub async fn index(Params(subdomain): Params<String>) -> laravel::Result<Respons
         let body_html = item
             .isi
             .lines()
+            .filter(|line| !line.trim().is_empty())
             .map(|line| format!("<p>{}</p>", escape_html(line)))
             .collect::<Vec<_>>()
             .join("");

@@ -1,7 +1,9 @@
 use app::actions::documents::{
     DocumentError, archive_document, create_document_version, normalize_group_key,
 };
-use app::actions::media::{MAX_DOCUMENT_BYTES, MediaError, sniff_document_mime, store_event_document};
+use app::actions::media::{
+    MAX_DOCUMENT_BYTES, MediaError, sanitize_title_slug, sniff_document_mime, store_event_document,
+};
 use app::models::{Event, Organization, OrganizationMember, User};
 use laravel::model::create;
 use laravel::testing::prelude::*;
@@ -17,6 +19,7 @@ fn sniff_document_mime_and_group_key_normalization() {
 
     assert_eq!(normalize_group_key(Some("  Rulebook Utama!  "), "Fallback"), "rulebook-utama");
     assert_eq!(normalize_group_key(None, "Juknis Lomba 2027"), "juknis-lomba-2027");
+    assert_eq!(sanitize_title_slug("Rulebook v1.2"), "Rulebook-v1.2");
 }
 
 #[laravel::test]
@@ -52,7 +55,7 @@ async fn store_event_document_enforces_10mb_and_magic_bytes(app: Application) ->
 async fn document_versioning_akses_lock_and_private_app_download(
     app: Application,
 ) -> laravel::Result<()> {
-    let (owner_a, verifier_a, owner_b, ev_a_id, peserta_doc_id) = app
+    let (owner_a, verifier_a, owner_b, ev_a_id, peserta_doc_id, peserta_tok) = app
         .scope(async || {
             let now = laravel::now();
             let owner_a = create!(User::factory() {
@@ -171,7 +174,7 @@ async fn document_versioning_akses_lock_and_private_app_download(
             .await
             .map_err(|e| laravel::Error::msg(format!("{e:?}")))?;
 
-            Ok::<_, laravel::Error>((owner_a, verifier_a, owner_b, ev_a.id, dp.id))
+            Ok::<_, laravel::Error>((owner_a, verifier_a, owner_b, ev_a.id, dp.id, mp.public_token))
         })
         .await?;
 
@@ -190,12 +193,24 @@ async fn document_versioning_akses_lock_and_private_app_download(
     assert!(cd.contains(".pdf"));
     assert!(!cd.contains(".html"));
 
-    // Verifikator gets 403; other org gets 404.
+    // Verifikator gets 403 on private doc route and 404 on APP_DOMAIN /media/{token} (no bypass!).
     app.get(&format!("/dashboard/event/{ev_a_id}/dokumen/{peserta_doc_id}/unduh"))
         .acting_as(&verifier_a)
         .header("host", "ranavault.test")
         .await
         .assert_forbidden();
+
+    app.get(&format!("/media/{peserta_tok}"))
+        .acting_as(&verifier_a)
+        .header("host", "ranavault.test")
+        .await
+        .assert_not_found();
+
+    app.get(&format!("/media/{peserta_tok}"))
+        .acting_as(&owner_a)
+        .header("host", "ranavault.test")
+        .await
+        .assert_not_found();
 
     app.get(&format!("/dashboard/event/{ev_a_id}/dokumen/{peserta_doc_id}/unduh"))
         .acting_as(&owner_b)

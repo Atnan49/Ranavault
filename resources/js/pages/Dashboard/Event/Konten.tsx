@@ -1,5 +1,5 @@
 import { Head, router, useForm } from '@inertiajs/react';
-import { type FormEvent, useState } from 'react';
+import { type FormEvent, useRef, useState } from 'react';
 import EventLayout, {
     type AnnouncementRecord,
     type DocumentRecord,
@@ -31,6 +31,7 @@ export default function EventKonten({
 }: KontenProps) {
     const isReadOnly = event.status === 'selesai' || event.status === 'diblokir';
     const [editingAnnId, setEditingAnnId] = useState<number | null>(null);
+    const fileInputRef = useRef<HTMLInputElement | null>(null);
 
     const docForm = useForm({
         judul: '',
@@ -57,7 +58,10 @@ export default function EventKonten({
         docForm.post(`/dashboard/event/${event.id}/dokumen`, {
             forceFormData: true,
             preserveScroll: true,
-            onSuccess: () => docForm.reset(),
+            onSuccess: () => {
+                docForm.reset();
+                if (fileInputRef.current) fileInputRef.current.value = '';
+            },
         });
     };
 
@@ -163,6 +167,7 @@ export default function EventKonten({
                                 <div>
                                     <label htmlFor="doc-file" className="rv-label">Berkas (maks. 10 MB)</label>
                                     <input
+                                        ref={fileInputRef}
                                         id="doc-file"
                                         type="file"
                                         required
@@ -386,9 +391,16 @@ export default function EventKonten({
                                                     {ann.diterbitkan_pada && !ann.email_dikirim_pada ? (
                                                         <button
                                                             type="button"
-                                                            className="rv-btn-secondary text-[13px]"
+                                                            disabled={recipientCount === 0}
+                                                            className="rv-btn-secondary text-[13px] disabled:cursor-not-allowed disabled:opacity-50"
+                                                            title={
+                                                                recipientCount === 0
+                                                                    ? 'Belum ada peserta aktif untuk menerima email.'
+                                                                    : undefined
+                                                            }
                                                             onClick={() => {
                                                                 if (
+                                                                    recipientCount > 0 &&
                                                                     window.confirm(
                                                                         `Kirim pengumuman "${ann.judul}" ke ${recipientCount} penerima aktif? Tindakan ini hanya dapat dilakukan satu kali.`,
                                                                     )

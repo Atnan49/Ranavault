@@ -654,6 +654,25 @@ pub async fn update_event_sections(
             )
             .statement()
             .await?;
+
+            // Keep Studio live visibility flag aligned when editing sections from Ringkasan.
+            let tampil_json = if tampil { "true" } else { "false" };
+            db::query!(
+                tx,
+                "UPDATE event_brandings
+                 SET section_styles_json = jsonb_set(
+                     COALESCE(section_styles_json, '{{}}'::jsonb),
+                     ARRAY[{kind}::text, 'tampil'::text],
+                     {tampil_json}::jsonb,
+                     true
+                 ),
+                 updated_at = {now}
+                 WHERE event_id = {eid}
+                   AND jsonb_typeof(COALESCE(section_styles_json, '{{}}'::jsonb)) = 'object'
+                   AND jsonb_exists(section_styles_json, {kind})"
+            )
+            .update()
+            .await?;
         }
 
         record_activity_tx(
