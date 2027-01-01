@@ -20,9 +20,18 @@ pub struct AuthPageQuery {
     pub intended: String,
 }
 
+fn is_safe_intended_path(value: &str) -> bool {
+    value.starts_with('/')
+        && !value.starts_with("//")
+        && !value.contains('\\')
+        && value
+            .bytes()
+            .all(|b| b >= 0x20 && b != 0x7f && !b.is_ascii_whitespace())
+}
+
 #[laravel::auth::page(login)]
 pub async fn show(Query(query): Query<AuthPageQuery>, request: Request) -> Page {
-    if !query.intended.is_empty() && query.intended.starts_with('/') && !query.intended.starts_with("//") {
+    if !query.intended.is_empty() && is_safe_intended_path(&query.intended) {
         if let Ok(session) = request.session() {
             session.put("url.intended", &query.intended);
         }
@@ -89,7 +98,7 @@ pub async fn signup(
 
     let (user, _org_id) = match created {
         Ok(pair) => pair,
-        Err(err) if db::is_unique_violation(&err) => {
+        Err(err) if db::is_unique_violation(&err) && err.to_string().contains("users_email") => {
             invalid!(email => "Email sudah terdaftar.");
         }
         Err(err) => return Err(err),

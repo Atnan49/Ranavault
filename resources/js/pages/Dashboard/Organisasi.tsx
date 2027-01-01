@@ -1,5 +1,5 @@
 import { Head, router, useForm } from '@inertiajs/react';
-import type { FormEvent } from 'react';
+import { type FormEvent, useState } from 'react';
 import DashboardLayout from '../../layouts/DashboardLayout';
 
 interface MemberRow {
@@ -50,28 +50,15 @@ const ROLE_OPTIONS = [
     { value: 'petugas_check_in', label: 'Petugas check-in' },
 ];
 
-export default function DashboardOrganisasi({
+function OrgProfileForm({
     organization,
-    brandKit,
-    members,
-    invitations,
-    logs,
-}: OrganisasiProps) {
+}: {
+    organization: OrganisasiProps['organization'];
+}) {
     const profileForm = useForm({
         nama: organization.nama,
         slug: organization.slug,
         info_pembayaran: organization.info_pembayaran ?? '',
-    });
-
-    const brandForm = useForm({
-        nama_penyelenggara: brandKit.nama_penyelenggara ?? '',
-        warna_utama: brandKit.warna_utama,
-        font_pasangan: brandKit.font_pasangan,
-    });
-
-    const inviteForm = useForm({
-        email: '',
-        peran: 'admin_event',
     });
 
     const submitProfile = (event: FormEvent) => {
@@ -79,10 +66,168 @@ export default function DashboardOrganisasi({
         profileForm.put('/dashboard/organisasi/profil', { preserveScroll: true });
     };
 
+    return (
+        <form onSubmit={submitProfile} className="mt-5 max-w-xl space-y-4">
+            <div>
+                <label
+                    htmlFor="org-nama"
+                    className="mb-1.5 block text-[14px] font-medium text-[var(--ink)]"
+                >
+                    Nama organisasi
+                </label>
+                <input
+                    id="org-nama"
+                    type="text"
+                    required
+                    value={profileForm.data.nama}
+                    onChange={(e) => profileForm.setData('nama', e.target.value)}
+                    className="rv-input"
+                />
+                {profileForm.errors.nama ? (
+                    <p className="mt-1.5 text-[13px] text-[var(--danger)]">
+                        {profileForm.errors.nama}
+                    </p>
+                ) : null}
+            </div>
+
+            <div>
+                <label
+                    htmlFor="org-slug"
+                    className="mb-1.5 block text-[14px] font-medium text-[var(--ink)]"
+                >
+                    Slug
+                </label>
+                <input
+                    id="org-slug"
+                    type="text"
+                    required
+                    value={profileForm.data.slug}
+                    onChange={(e) => profileForm.setData('slug', e.target.value)}
+                    className="rv-input"
+                />
+                {profileForm.errors.slug ? (
+                    <p className="mt-1.5 text-[13px] text-[var(--danger)]">
+                        {profileForm.errors.slug}
+                    </p>
+                ) : null}
+            </div>
+
+            <div>
+                <label
+                    htmlFor="org-pembayaran"
+                    className="mb-1.5 block text-[14px] font-medium text-[var(--ink)]"
+                >
+                    Info rekening atau QRIS (opsional)
+                </label>
+                <textarea
+                    id="org-pembayaran"
+                    rows={3}
+                    value={profileForm.data.info_pembayaran}
+                    onChange={(e) => profileForm.setData('info_pembayaran', e.target.value)}
+                    className="rv-input py-2.5"
+                    placeholder="Bank, nomor rekening, dan nama penerima"
+                />
+            </div>
+
+            <button type="submit" disabled={profileForm.processing} className="rv-btn-primary">
+                {profileForm.processing ? 'Menyimpan...' : 'Simpan profil'}
+            </button>
+        </form>
+    );
+}
+
+function BrandKitForm({ brandKit }: { brandKit: OrganisasiProps['brandKit'] }) {
+    const brandForm = useForm({
+        nama_penyelenggara: brandKit.nama_penyelenggara ?? '',
+        warna_utama: brandKit.warna_utama,
+        font_pasangan: brandKit.font_pasangan,
+    });
+
     const submitBrand = (event: FormEvent) => {
         event.preventDefault();
         brandForm.put('/dashboard/organisasi/identitas', { preserveScroll: true });
     };
+
+    return (
+        <form onSubmit={submitBrand} className="mt-5 max-w-xl space-y-4">
+            <div>
+                <label
+                    htmlFor="brand-penyelenggara"
+                    className="mb-1.5 block text-[14px] font-medium text-[var(--ink)]"
+                >
+                    Nama penyelenggara di footer portal
+                </label>
+                <input
+                    id="brand-penyelenggara"
+                    type="text"
+                    value={brandForm.data.nama_penyelenggara}
+                    onChange={(e) => brandForm.setData('nama_penyelenggara', e.target.value)}
+                    className="rv-input"
+                />
+            </div>
+
+            <div className="grid gap-4 sm:grid-cols-2">
+                <div>
+                    <label
+                        htmlFor="brand-color"
+                        className="mb-1.5 block text-[14px] font-medium text-[var(--ink)]"
+                    >
+                        Warna utama (hex)
+                    </label>
+                    <input
+                        id="brand-color"
+                        type="text"
+                        required
+                        value={brandForm.data.warna_utama}
+                        onChange={(e) => brandForm.setData('warna_utama', e.target.value)}
+                        className="rv-input"
+                        placeholder="#2F5BD8"
+                    />
+                    {brandForm.errors.warna_utama ? (
+                        <p className="mt-1.5 text-[13px] text-[var(--danger)]">
+                            {brandForm.errors.warna_utama}
+                        </p>
+                    ) : null}
+                </div>
+
+                <div>
+                    <label
+                        htmlFor="brand-font"
+                        className="mb-1.5 block text-[14px] font-medium text-[var(--ink)]"
+                    >
+                        Pasangan font
+                    </label>
+                    <select
+                        id="brand-font"
+                        value={brandForm.data.font_pasangan}
+                        onChange={(e) => brandForm.setData('font_pasangan', e.target.value)}
+                        className="rv-input"
+                    >
+                        <option value="inter">Inter</option>
+                        <option value="geist">Geist</option>
+                    </select>
+                </div>
+            </div>
+
+            <button type="submit" disabled={brandForm.processing} className="rv-btn-primary">
+                {brandForm.processing ? 'Menyimpan...' : 'Simpan identitas'}
+            </button>
+        </form>
+    );
+}
+
+export default function DashboardOrganisasi({
+    organization,
+    brandKit,
+    members,
+    invitations,
+    logs,
+}: OrganisasiProps) {
+    const [memberError, setMemberError] = useState<string | null>(null);
+    const inviteForm = useForm({
+        email: '',
+        peran: 'admin_event',
+    });
 
     const submitInvite = (event: FormEvent) => {
         event.preventDefault();
@@ -93,15 +238,27 @@ export default function DashboardOrganisasi({
     };
 
     const changeRole = (memberId: number, peran: string) => {
+        setMemberError(null);
         router.put(
             `/dashboard/organisasi/anggota/${memberId}/peran`,
             { peran },
-            { preserveScroll: true },
+            {
+                preserveScroll: true,
+                onError: (errors) => {
+                    setMemberError(errors.peran ?? 'Perubahan peran tidak dapat diproses.');
+                },
+            },
         );
     };
 
     const removeMember = (memberId: number) => {
-        router.delete(`/dashboard/organisasi/anggota/${memberId}`, { preserveScroll: true });
+        setMemberError(null);
+        router.delete(`/dashboard/organisasi/anggota/${memberId}`, {
+            preserveScroll: true,
+            onError: () => {
+                setMemberError('Anggota tidak dapat dicabut saat ini.');
+            },
+        });
     };
 
     const cancelInvitation = (invitationId: number) => {
@@ -120,164 +277,29 @@ export default function DashboardOrganisasi({
                         <h2 className="text-[18px] font-semibold text-[var(--ink)]">
                             Profil organisasi
                         </h2>
-                        <form onSubmit={submitProfile} className="mt-5 max-w-xl space-y-4">
-                            <div>
-                                <label
-                                    htmlFor="org-nama"
-                                    className="mb-1.5 block text-[14px] font-medium text-[var(--ink)]"
-                                >
-                                    Nama organisasi
-                                </label>
-                                <input
-                                    id="org-nama"
-                                    type="text"
-                                    required
-                                    value={profileForm.data.nama}
-                                    onChange={(e) => profileForm.setData('nama', e.target.value)}
-                                    className="rv-input"
-                                />
-                                {profileForm.errors.nama ? (
-                                    <p className="mt-1.5 text-[13px] text-[var(--danger)]">
-                                        {profileForm.errors.nama}
-                                    </p>
-                                ) : null}
-                            </div>
-
-                            <div>
-                                <label
-                                    htmlFor="org-slug"
-                                    className="mb-1.5 block text-[14px] font-medium text-[var(--ink)]"
-                                >
-                                    Slug
-                                </label>
-                                <input
-                                    id="org-slug"
-                                    type="text"
-                                    required
-                                    value={profileForm.data.slug}
-                                    onChange={(e) => profileForm.setData('slug', e.target.value)}
-                                    className="rv-input"
-                                />
-                                {profileForm.errors.slug ? (
-                                    <p className="mt-1.5 text-[13px] text-[var(--danger)]">
-                                        {profileForm.errors.slug}
-                                    </p>
-                                ) : null}
-                            </div>
-
-                            <div>
-                                <label
-                                    htmlFor="org-pembayaran"
-                                    className="mb-1.5 block text-[14px] font-medium text-[var(--ink)]"
-                                >
-                                    Info rekening atau QRIS (opsional)
-                                </label>
-                                <textarea
-                                    id="org-pembayaran"
-                                    rows={3}
-                                    value={profileForm.data.info_pembayaran}
-                                    onChange={(e) =>
-                                        profileForm.setData('info_pembayaran', e.target.value)
-                                    }
-                                    className="rv-input py-2.5"
-                                    placeholder="Bank, nomor rekening, dan nama penerima"
-                                />
-                            </div>
-
-                            <button
-                                type="submit"
-                                disabled={profileForm.processing}
-                                className="rv-btn-primary"
-                            >
-                                {profileForm.processing ? 'Menyimpan...' : 'Simpan profil'}
-                            </button>
-                        </form>
+                        <OrgProfileForm key={organization.id} organization={organization} />
                     </section>
 
                     <section className="rv-card p-6 sm:p-8">
                         <h2 className="text-[18px] font-semibold text-[var(--ink)]">
                             Identitas bawaan
                         </h2>
-                        <form onSubmit={submitBrand} className="mt-5 max-w-xl space-y-4">
-                            <div>
-                                <label
-                                    htmlFor="brand-penyelenggara"
-                                    className="mb-1.5 block text-[14px] font-medium text-[var(--ink)]"
-                                >
-                                    Nama penyelenggara di footer portal
-                                </label>
-                                <input
-                                    id="brand-penyelenggara"
-                                    type="text"
-                                    value={brandForm.data.nama_penyelenggara}
-                                    onChange={(e) =>
-                                        brandForm.setData('nama_penyelenggara', e.target.value)
-                                    }
-                                    className="rv-input"
-                                />
-                            </div>
-
-                            <div className="grid gap-4 sm:grid-cols-2">
-                                <div>
-                                    <label
-                                        htmlFor="brand-color"
-                                        className="mb-1.5 block text-[14px] font-medium text-[var(--ink)]"
-                                    >
-                                        Warna utama (hex)
-                                    </label>
-                                    <input
-                                        id="brand-color"
-                                        type="text"
-                                        required
-                                        value={brandForm.data.warna_utama}
-                                        onChange={(e) =>
-                                            brandForm.setData('warna_utama', e.target.value)
-                                        }
-                                        className="rv-input"
-                                        placeholder="#2F5BD8"
-                                    />
-                                    {brandForm.errors.warna_utama ? (
-                                        <p className="mt-1.5 text-[13px] text-[var(--danger)]">
-                                            {brandForm.errors.warna_utama}
-                                        </p>
-                                    ) : null}
-                                </div>
-
-                                <div>
-                                    <label
-                                        htmlFor="brand-font"
-                                        className="mb-1.5 block text-[14px] font-medium text-[var(--ink)]"
-                                    >
-                                        Pasangan font
-                                    </label>
-                                    <select
-                                        id="brand-font"
-                                        value={brandForm.data.font_pasangan}
-                                        onChange={(e) =>
-                                            brandForm.setData('font_pasangan', e.target.value)
-                                        }
-                                        className="rv-input"
-                                    >
-                                        <option value="inter">Inter</option>
-                                        <option value="geist">Geist</option>
-                                    </select>
-                                </div>
-                            </div>
-
-                            <button
-                                type="submit"
-                                disabled={brandForm.processing}
-                                className="rv-btn-primary"
-                            >
-                                {brandForm.processing ? 'Menyimpan...' : 'Simpan identitas'}
-                            </button>
-                        </form>
+                        <BrandKitForm key={organization.id} brandKit={brandKit} />
                     </section>
 
                     <section className="rv-card p-6 sm:p-8">
                         <h2 className="text-[18px] font-semibold text-[var(--ink)]">
                             Panitia & undangan
                         </h2>
+
+                        {memberError ? (
+                            <div
+                                role="alert"
+                                className="mt-4 rounded-[var(--radius-control)] border border-[#F0B4AE] bg-[var(--danger-bg)] px-3.5 py-2.5 text-[14px] text-[var(--danger)]"
+                            >
+                                {memberError}
+                            </div>
+                        ) : null}
 
                         <form
                             onSubmit={submitInvite}

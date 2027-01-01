@@ -5,7 +5,9 @@ use laravel::prelude::*;
 use crate::http::handlers::{
     account, auth, dashboard, invitations, organization, passwords, portal, verification, welcome,
 };
-use crate::http::middleware::{require_owner, resolve_active_organization};
+use crate::http::middleware::{
+    require_owner, resolve_active_organization, resolve_optional_active_organization,
+};
 
 pub fn routes(route: &mut Router, app_domain: &str, portal_base_domain: &str) {
     let portal_pattern = format!("{{subdomain}}.{portal_base_domain}");
@@ -38,13 +40,17 @@ pub fn routes(route: &mut Router, app_domain: &str, portal_base_domain: &str) {
                 .get("/verifikasi-email/{id}/{hash}", verification::verify)
                 .middleware(Throttle::per_minute(6).bucket("verification-verify"));
 
-            route.get("/dashboard/akun", account::show);
-            route.put("/dashboard/akun/profil", account::update_profile);
-            route.put("/dashboard/akun/sandi", account::update_password);
-            route.post(
-                "/dashboard/akun/keluar-perangkat-lain",
-                account::revoke_other_sessions,
-            );
+            route
+                .middleware(resolve_optional_active_organization)
+                .group(|route| {
+                    route.get("/dashboard/akun", account::show);
+                    route.put("/dashboard/akun/profil", account::update_profile);
+                    route.put("/dashboard/akun/sandi", account::update_password);
+                    route.post(
+                        "/dashboard/akun/keluar-perangkat-lain",
+                        account::revoke_other_sessions,
+                    );
+                });
 
             route
                 .middleware(resolve_active_organization)

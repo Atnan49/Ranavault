@@ -51,6 +51,11 @@ pub async fn create_invitation(
     let org = Organization::find_or_fail(org_id).await?;
 
     let inv_id: Result<u64, InviteError> = db::transaction(async |tx| {
+        // Serialize open-invitation replacement per organization under READ COMMITTED.
+        db::query!(tx, "SELECT id FROM organizations WHERE id = {org_id_i64} FOR UPDATE")
+            .select_one()
+            .await?;
+
         let already = db::query!(
             tx,
             "SELECT 1 FROM organization_members m INNER JOIN users u ON u.id = m.user_id WHERE m.organization_id = {org_id_i64} AND LOWER(u.email) = {normalized_email} LIMIT 1"

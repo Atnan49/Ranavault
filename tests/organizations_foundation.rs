@@ -118,3 +118,68 @@ async fn activity_log_account_events_allow_null_org_id(_app: Application) -> lar
 
     Ok(())
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn parallel_signups_with_same_name_create_distinct_orgs() -> laravel::Result<()> {
+    use std::sync::Arc;
+    use tokio::sync::Barrier;
+
+    let app = Arc::new(
+        app::configure()
+            .for_testing(env!("CARGO_MANIFEST_DIR"))
+            .with_envs([
+                ("APP_ENV", "testing"),
+                ("APP_DEBUG", "true"),
+                ("CACHE_STORE", "memory"),
+                ("SESSION_DRIVER", "memory"),
+                ("QUEUE_CONNECTION", "database"),
+                ("MAIL_MAILER", "log"),
+                ("DB_MAX_CONNECTIONS", "30"),
+                ("INERTIA_SSR", "false"),
+                ("OTEL_SDK_DISABLED", "true"),
+            ])
+            .create(),
+    );
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    let shared_name = format!("Panitia Kembar {nanos}");
+    let email1 = format!("kembar1-{nanos}@kampus.test");
+    let email2 = format!("kembar2-{nanos}@kampus.test");
+
+    let barrier = Arc::new(Barrier::new(2));
+    let mut handles = Vec::new();
+    for (idx, email) in [email1.clone(), email2.clone()].into_iter().enumerate() {
+        let a = Arc::clone(&app);
+        let b = Arc::clone(&barrier);
+        let n = shared_name.clone();
+        handles.push(tokio::spawn(async move {
+            b.wait().await;
+            a.scope(async || link_or_create_google_user(&email, &n, &format!("g-kembar-{nanos}-{idx}")).await)
+                .await
+        }));
+    }
+
+    let r1 = handles.remove(0).await.expect("h1");
+    let r2 = handles.remove(0).await.expect("h2");
+
+    app.scope(async || {
+        for email in [&email1, &email2] {
+            if let Some(u) = User::first_where(User::email.eq(email.clone())).await? {
+                if let Some(m) = OrganizationMember::first_where(OrganizationMember::user_id.eq(u.id)).await? {
+                    let oid = m.organization_id as i64;
+                    db::query!("DELETE FROM organizations WHERE id = {oid}").delete().await?;
+                }
+                let uid = u.id as i64;
+                db::query!("DELETE FROM users WHERE id = {uid}").delete().await?;
+            }
+        }
+        Ok::<(), laravel::Error>(())
+    })
+    .await?;
+
+    assert!(r1.is_ok(), "first parallel signup failed: {r1:?}");
+    assert!(r2.is_ok(), "second parallel signup failed: {r2:?}");
+    Ok(())
+}

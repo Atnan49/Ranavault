@@ -348,3 +348,38 @@ async fn update_password_and_revoke_other_sessions_log_with_null_org_id(
 
     Ok(())
 }
+
+#[laravel::test]
+async fn intended_rejects_backslash_and_protocol_relative_open_redirects(
+    app: Application,
+) -> laravel::Result<()> {
+    let user = create!(User {
+        name: "Safe Redirect",
+        email: "safe@kampus.test",
+        email_verified_at: Some(laravel::now()),
+        password: "Password123!",
+    })
+    .await?;
+
+    for bad in [r"/\evil.com", "//evil.com", "https://evil.com", "/dashboard\r\nfoo"] {
+        let encoded = bad
+            .replace('\\', "%5C")
+            .replace('\r', "%0D")
+            .replace('\n', "%0A");
+        let page = app
+            .get(&format!("/masuk?intended={encoded}"))
+            .header("host", "ranavault.test")
+            .await;
+        page.assert_ok();
+
+        let login = app
+            .post("/masuk")
+            .header("host", "ranavault.test")
+            .with_cookies_from(&page)
+            .form([("email", user.email.as_str()), ("password", "Password123!")])
+            .await;
+        login.assert_redirect_to("/dashboard");
+    }
+
+    Ok(())
+}

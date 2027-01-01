@@ -110,6 +110,19 @@ pub async fn resolve_active_organization(
 }
 
 #[middleware]
+pub async fn resolve_optional_active_organization(
+    Authenticated(user): Authenticated<User>,
+    request: Request,
+    next: Next,
+) -> laravel::Result<Response> {
+    if let Some(active) = resolve_active_org_for_request(user.id, &request).await? {
+        laravel::context::add_hidden("active_org", active);
+    }
+
+    Ok(next.run(request).await)
+}
+
+#[middleware]
 pub async fn require_owner(request: Request, next: Next) -> laravel::Result<Response> {
     let active = current_active_org()?;
     laravel::abort_unless(active.role == OrgRole::Pemilik, 403)?;

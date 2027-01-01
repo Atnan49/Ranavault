@@ -239,8 +239,10 @@ enum MemberMutationOutcome {
 pub async fn update_member_role(
     Authenticated(user): Authenticated<User>,
     Params(member_id): Params<u64>,
+    headers: laravel::http::HeaderMap,
     Valid(input): Valid<UpdateMemberRoleInput>,
 ) -> laravel::Result<Response> {
+    let is_inertia = headers.contains_key("x-inertia");
     let active = current_active_org()?;
     let Some(new_role) = OrgRole::parse(&input.peran) else {
         invalid!(peran => "Peran tidak valid.");
@@ -309,10 +311,15 @@ pub async fn update_member_role(
 
     match outcome {
         MemberMutationOutcome::NotFound => Err(laravel::abort(404)),
-        MemberMutationOutcome::LastOwner => Ok(Response::new(Json(json!({
-            "message": "Organisasi wajib memiliki minimal satu pemilik."
-        })))
-        .with_status(StatusCode::CONFLICT)),
+        MemberMutationOutcome::LastOwner => {
+            let msg = "Organisasi wajib memiliki minimal satu pemilik.";
+            if is_inertia {
+                Ok(Redirect::back().with("status", msg).into_response())
+            } else {
+                Ok(Response::new(Json(json!({ "message": msg })))
+                    .with_status(StatusCode::CONFLICT))
+            }
+        }
         MemberMutationOutcome::Updated => {
             Ok(Redirect::back().with("status", "Peran anggota diperbarui.").into_response())
         }
@@ -322,7 +329,9 @@ pub async fn update_member_role(
 pub async fn remove_member(
     Authenticated(user): Authenticated<User>,
     Params(member_id): Params<u64>,
+    request: Request,
 ) -> laravel::Result<Response> {
+    let is_inertia = request.header("x-inertia").is_some();
     let active = current_active_org()?;
     let org_id = active.id as i64;
     let mid = member_id as i64;
@@ -384,10 +393,15 @@ pub async fn remove_member(
 
     match outcome {
         MemberMutationOutcome::NotFound => Err(laravel::abort(404)),
-        MemberMutationOutcome::LastOwner => Ok(Response::new(Json(json!({
-            "message": "Organisasi wajib memiliki minimal satu pemilik."
-        })))
-        .with_status(StatusCode::CONFLICT)),
+        MemberMutationOutcome::LastOwner => {
+            let msg = "Organisasi wajib memiliki minimal satu pemilik.";
+            if is_inertia {
+                Ok(Redirect::back().with("status", msg).into_response())
+            } else {
+                Ok(Response::new(Json(json!({ "message": msg })))
+                    .with_status(StatusCode::CONFLICT))
+            }
+        }
         MemberMutationOutcome::Updated => {
             Ok(Redirect::back().with("status", "Anggota dikeluarkan.").into_response())
         }

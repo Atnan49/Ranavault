@@ -32,9 +32,10 @@ export default function UndanganTampil({ kode, invitation, loggedIn }: UndanganP
         event.preventDefault();
         setErrorMsg(null);
         form.post(`/undangan/${kode}/terima`, {
-            onError: () => {
+            onError: (errors) => {
                 setErrorMsg(
-                    'Undangan tidak dapat diterima. Pastikan email akun Anda cocok dengan email undangan.',
+                    Object.values(errors)[0] ??
+                        'Undangan tidak dapat diterima saat ini. Coba muat ulang halaman.',
                 );
             },
         });

@@ -389,3 +389,83 @@ async fn parallel_accept_invitation_creates_one_member() -> laravel::Result<()> 
 
     Ok(())
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn parallel_duplicate_create_invitation_never_returns_500() -> laravel::Result<()> {
+    let app = Arc::new(non_tx_app());
+    let tag = unique_tag("par-create-inv");
+    let target_email = format!("{tag}-target@kampus.test");
+
+    let (org_id, owner_id) = app
+        .scope(async || {
+            let (owner, org) = setup_owner(&format!("{tag}-owner@kampus.test"), true).await?;
+            Ok::<(u64, u64), laravel::Error>((org.id, owner.id))
+        })
+        .await?;
+
+    let barrier = Arc::new(Barrier::new(2));
+    let mut handles = Vec::new();
+    for _ in 0..2 {
+        let a = Arc::clone(&app);
+        let b = Arc::clone(&barrier);
+        let email = target_email.clone();
+        handles.push(tokio::spawn(async move {
+            b.wait().await;
+            a.scope(async || {
+                create_invitation(org_id, owner_id, &email, OrgRole::Verifikator).await
+            })
+            .await
+        }));
+    }
+
+    let r1 = handles.remove(0).await.expect("h1");
+    let r2 = handles.remove(0).await.expect("h2");
+
+    let open_count = app
+        .scope(async || {
+            let count = OrganizationInvitation::query()
+                .filter(
+                    OrganizationInvitation::organization_id.eq(org_id)
+                        & OrganizationInvitation::email.eq(&target_email)
+                        & OrganizationInvitation::cancelled_at.is_null(),
+                )
+                .count()
+                .await?;
+            let oid = owner_id as i64;
+            db::query!("DELETE FROM organizations WHERE id = {org_id}").delete().await?;
+            db::query!("DELETE FROM users WHERE id = {oid}").delete().await?;
+            Ok::<u64, laravel::Error>(count)
+        })
+        .await?;
+
+    assert!(r1.is_ok(), "first parallel invite failed: {r1:?}");
+    assert!(r2.is_ok(), "second parallel invite failed: {r2:?}");
+    assert_eq!(open_count, 1);
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn inertia_accept_mismatch_returns_redirect_with_status(
+    app: Application,
+) -> laravel::Result<()> {
+    let (owner, org) = setup_owner("in-owner@kampus.test", true).await?;
+    let (_inv, raw_token) =
+        create_invitation(org.id, owner.id, "target@kampus.test", OrgRole::AdminEvent).await?;
+
+    let wrong = create!(User::factory() {
+        name: "Wrong Inertia",
+        email: "wrong-in@kampus.test",
+    })
+    .await?;
+
+    let res = app
+        .post(&format!("/undangan/{raw_token}/terima"))
+        .header("host", "ranavault.test")
+        .header("x-inertia", "true")
+        .acting_as(&wrong)
+        .await;
+    res.assert_redirect();
+
+    Ok(())
+}

@@ -70,18 +70,35 @@ pub async fn create_personal_organization_tx(
     } else {
         user_name.trim()
     };
-    let slug = unique_org_slug_tx(tx, org_name).await?;
+    let stem = normalize_slug_base(org_name);
+    let mut candidate = unique_org_slug_tx(tx, org_name).await?;
     let now = laravel::now();
+    let mut org_id_opt = None;
 
-    let row = db::query!(
-        tx,
-        "INSERT INTO organizations (nama, slug, info_pembayaran, created_at, updated_at) VALUES ({org_name}, {slug}, NULL, {now}, {now}) RETURNING id"
-    )
-    .select_one()
-    .await?
-    .ok_or_else(|| laravel::Error::msg("organization insert returned no row"))?;
-    let org_id: i64 = row.try_get("id")?;
+    for attempt in 0..5 {
+        let insert_res = db::query!(
+            tx,
+            "INSERT INTO organizations (nama, slug, info_pembayaran, created_at, updated_at) VALUES ({org_name}, {candidate}, NULL, {now}, {now}) ON CONFLICT (slug) DO NOTHING RETURNING id"
+        )
+        .select_one()
+        .await?;
+
+        if let Some(row) = insert_res {
+            let id: i64 = row.try_get("id")?;
+            org_id_opt = Some(id);
+            break;
+        }
+
+        if attempt < 4 {
+            let rand_part = laravel::str::random(6).to_ascii_lowercase();
+            candidate = format!("{stem}-{rand_part}");
+        }
+    }
+
+    let org_id =
+        org_id_opt.ok_or_else(|| laravel::Error::msg("could not allocate unique organization slug"))?;
     let org_id_u64 = org_id as u64;
+    let slug = candidate;
 
     db::query!(
         tx,

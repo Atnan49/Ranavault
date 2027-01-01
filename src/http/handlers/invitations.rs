@@ -25,20 +25,17 @@ pub struct CreateInvitationInput {
 pub async fn store(
     Authenticated(user): Authenticated<User>,
     Valid(input): Valid<CreateInvitationInput>,
-) -> laravel::Result<Response> {
+) -> laravel::Result<Redirect> {
     let active = current_active_org()?;
     let Some(role) = OrgRole::parse(&input.peran) else {
         invalid!(peran => "Peran tidak valid.");
     };
 
     match create_invitation(active.id, user.id, &input.email, role).await {
-        Ok(_) => Ok(Redirect::back()
-            .with("status", "Undangan panitia sudah dikirim lewat email.")
-            .into_response()),
-        Err(InviteError::AlreadyMember) => Ok(Response::new(Json(json!({
-            "message": "Email tersebut sudah menjadi anggota organisasi ini."
-        })))
-        .with_status(StatusCode::UNPROCESSABLE_ENTITY)),
+        Ok(_) => Ok(Redirect::back().with("status", "Undangan panitia sudah dikirim lewat email.")),
+        Err(InviteError::AlreadyMember) => {
+            invalid!(email => "Email tersebut sudah menjadi anggota organisasi ini.");
+        }
         Err(err) => Err(laravel::Error::msg(err.to_string())),
     }
 }
@@ -86,7 +83,10 @@ pub async fn accept(
     Authenticated(user): Authenticated<User>,
     session: Session,
     Params(kode): Params<String>,
+    request: Request,
 ) -> laravel::Result<Response> {
+    let is_inertia = request.header("x-inertia").is_some();
+
     match accept_invitation(&kode, user.id, &user.email).await {
         Ok(org_id) => {
             session.put(ACTIVE_ORG_SESSION_KEY, org_id);
@@ -95,14 +95,23 @@ pub async fn accept(
                 .into_response())
         }
         Err(InviteError::NotFound) => Err(laravel::abort(404)),
-        Err(InviteError::EmailMismatch) => Ok(Response::new(Json(json!({
-            "message": "Email akun Anda tidak cocok dengan email undangan."
-        })))
-        .with_status(StatusCode::FORBIDDEN)),
-        Err(InviteError::Unavailable) => Ok(Response::new(Json(json!({
-            "message": "Undangan sudah kedaluwarsa, dibatalkan, atau sudah dipakai."
-        })))
-        .with_status(StatusCode::GONE)),
+        Err(InviteError::EmailMismatch) => {
+            let msg = "Email akun Anda tidak cocok dengan email undangan.";
+            if is_inertia {
+                Ok(Redirect::back().with("status", msg).into_response())
+            } else {
+                Ok(Response::new(Json(json!({ "message": msg })))
+                    .with_status(StatusCode::FORBIDDEN))
+            }
+        }
+        Err(InviteError::Unavailable) => {
+            let msg = "Undangan sudah kedaluwarsa, dibatalkan, atau sudah dipakai.";
+            if is_inertia {
+                Ok(Redirect::back().with("status", msg).into_response())
+            } else {
+                Ok(Response::new(Json(json!({ "message": msg }))).with_status(StatusCode::GONE))
+            }
+        }
         Err(err) => Err(laravel::Error::msg(err.to_string())),
     }
 }

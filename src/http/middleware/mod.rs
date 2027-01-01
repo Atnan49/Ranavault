@@ -7,7 +7,7 @@ use laravel::prelude::*;
 pub use handle_inertia_requests::HandleInertiaRequests;
 pub use org_context::{
     ACTIVE_ORG_SESSION_KEY, ActiveOrganization, OrgSummary, current_active_org,
-    require_owner, resolve_active_organization,
+    require_owner, resolve_active_organization, resolve_optional_active_organization,
 };
 
 #[middleware]

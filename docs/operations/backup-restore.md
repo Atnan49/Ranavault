@@ -32,4 +32,4 @@ Paket biner portabel PostgreSQL 17.12 Windows di mesin lokal tidak menyertakan `
 ranavault db:backup-verify
 ```
 
-Perintah tersebut mengekspor 7 tabel inti (`users`, `organizations`, `organization_members`, `organization_invitations`, `brand_kits`, `events`, `activity_logs`) ke berkas snapshot JSON sementara, memulihkannya ke skema PostgreSQL terisolasi `restore_verify_<ms>`, membandingkan jumlah baris dan integritas relasi FK utama (`events.organization_id`, `organization_members.organization_id`, `organization_members.user_id`, `brand_kits.organization_id`), lalu menghapus skema dan berkas sementara tersebut.
+Perintah tersebut mengekspor 11 tabel inti (`users`, `social_accounts`, `organizations`, `organization_members`, `organization_invitations`, `brand_kits`, `events`, `categories`, `registrations`, `payments`, `activity_logs`) dari satu transaksi `REPEATABLE READ READ ONLY` di memori (tanpa menulis data sensitif ke direktori sementara OS), memulihkannya ke skema PostgreSQL terisolasi ber-UUID `restore_verify_<uuid>`, membandingkan jumlah baris dan integritas seluruh relasi FK utama, lalu menghapus skema sementara tersebut.

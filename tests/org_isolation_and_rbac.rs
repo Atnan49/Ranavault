@@ -404,3 +404,60 @@ async fn tahap2_routes_return_404_on_event_subdomain(app: Application) -> larave
 
     Ok(())
 }
+
+#[laravel::test]
+async fn account_page_shares_org_props_for_member_and_allows_zero_org_user(
+    app: Application,
+) -> laravel::Result<()> {
+    let owner = create!(User::factory() {
+        name: "Akun Owner",
+        email: "akun-owner@kampus.test",
+    })
+    .await?;
+    make_org_with_member("Org Akun Saya", "org-akun-saya", &owner, "pemilik").await?;
+
+    let with_org = app
+        .get("/dashboard/akun")
+        .header("host", "ranavault.test")
+        .acting_as(&owner)
+        .await;
+    with_org.assert_ok();
+    with_org.assert_see("Org Akun Saya");
+
+    let orphan = create!(User::factory() {
+        name: "Orphan User",
+        email: "orphan@kampus.test",
+    })
+    .await?;
+    app.get("/dashboard/akun")
+        .header("host", "ranavault.test")
+        .acting_as(&orphan)
+        .await
+        .assert_ok();
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn inertia_last_owner_demotion_returns_redirect_with_error(
+    app: Application,
+) -> laravel::Result<()> {
+    let owner = create!(User::factory() {
+        name: "Solo Owner",
+        email: "solo-owner@kampus.test",
+    })
+    .await?;
+    let (_org, member) = make_org_with_member("Org Solo", "org-solo", &owner, "pemilik").await?;
+
+    let res = app
+        .put(&format!("/dashboard/organisasi/anggota/{}/peran", member.id))
+        .header("host", "ranavault.test")
+        .header("x-inertia", "true")
+        .acting_as(&owner)
+        .form([("peran", "admin_event")])
+        .await;
+    res.assert_redirect();
+    assert_eq!(OrganizationMember::find_or_fail(member.id).await?.peran, "pemilik");
+
+    Ok(())
+}
