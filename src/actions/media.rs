@@ -5,6 +5,7 @@ use laravel::storage;
 use crate::models::MediaFile;
 
 pub const MAX_IMAGE_BYTES: usize = 2 * 1024 * 1024;
+pub const MAX_DOCUMENT_BYTES: usize = 10 * 1024 * 1024;
 
 #[derive(Debug)]
 pub enum MediaError {
@@ -64,6 +65,94 @@ pub async fn store_event_media(
     let public_token = laravel::str::random(32);
     let file_id = laravel::str::uuid().simple().to_string();
     let storage_path = format!("media/{org_id}/{file_id}.{ext}");
+    let safe_name = sanitize_original_name(original_name);
+
+    storage::put(&storage_path, bytes)
+        .await
+        .map_err(|err| MediaError::Storage(err.to_string()))?;
+
+    let created = create!(MediaFile {
+        organization_id: org_id,
+        public_token: &public_token,
+        path: &storage_path,
+        original_name: &safe_name,
+        mime_type,
+        size_bytes: bytes.len() as i64,
+        is_public,
+    })
+    .await;
+
+    match created {
+        Ok(media) => Ok(media),
+        Err(err) => {
+            let _ = storage::delete(&storage_path).await;
+            Err(MediaError::Storage(err.to_string()))
+        }
+    }
+}
+
+pub fn sniff_document_mime(bytes: &[u8]) -> Option<(&'static str, &'static str)> {
+    if bytes.starts_with(b"%PDF-") {
+        Some(("application/pdf", "pdf"))
+    } else {
+        sniff_image_mime(bytes)
+    }
+}
+
+pub fn ext_for_mime(mime: &str) -> &'static str {
+    match mime {
+        "application/pdf" => "pdf",
+        "image/png" => "png",
+        "image/jpeg" => "jpg",
+        "image/webp" => "webp",
+        _ => "bin",
+    }
+}
+
+pub fn sanitize_file_stem(raw: &str) -> String {
+    let base = sanitize_original_name(raw);
+    let stem = base
+        .rsplit_once('.')
+        .map(|(s, _)| s)
+        .unwrap_or(&base);
+    let cleaned: String = stem
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || c == '-' || c == '_' {
+                c
+            } else {
+                '-'
+            }
+        })
+        .take(64)
+        .collect();
+    let trimmed = cleaned.trim_matches(['-', '_']);
+    if trimmed.is_empty() {
+        "dokumen".to_owned()
+    } else {
+        trimmed.to_owned()
+    }
+}
+
+pub async fn store_event_document(
+    org_id: u64,
+    original_name: &str,
+    bytes: &[u8],
+    is_public: bool,
+) -> Result<MediaFile, MediaError> {
+    if bytes.is_empty() {
+        return Err(MediaError::Empty);
+    }
+    if bytes.len() > MAX_DOCUMENT_BYTES {
+        return Err(MediaError::TooLarge);
+    }
+    let Some((mime_type, ext)) = sniff_document_mime(bytes) else {
+        return Err(MediaError::UnsupportedFormat);
+    };
+
+    let public_token = laravel::str::random(32);
+    let file_id = laravel::str::uuid().simple().to_string();
+    let storage_path = format!("documents/{org_id}/{file_id}.{ext}");
     let safe_name = sanitize_original_name(original_name);
 
     storage::put(&storage_path, bytes)

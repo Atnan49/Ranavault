@@ -1,6 +1,7 @@
 pub mod activity;
 pub mod auth;
 pub mod categories;
+pub mod documents;
 pub mod events;
 pub mod expirations;
 pub mod form_fields;

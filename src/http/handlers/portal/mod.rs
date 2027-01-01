@@ -39,6 +39,15 @@ pub fn escape_html(value: &str) -> String {
         .replace('\'', "&#39;")
 }
 
+pub fn portal_scheme() -> &'static str {
+    let cfg = laravel::config();
+    if cfg.app.url.starts_with("https://") {
+        "https"
+    } else {
+        "http"
+    }
+}
+
 pub fn format_rupiah(amount: i32) -> String {
     if amount <= 0 {
         return "Gratis".to_owned();

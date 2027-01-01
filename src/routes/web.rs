@@ -3,8 +3,8 @@ use laravel::http::middleware::{LimitBody, Throttle, ValidateSignature};
 use laravel::prelude::*;
 
 use crate::http::handlers::{
-    account, auth, dashboard, event_categories, event_forms, events, invitations, media,
-    organization, passwords, portal, verification, welcome,
+    account, auth, dashboard, event_categories, event_documents, event_forms, events, invitations,
+    media, organization, passwords, portal, verification, welcome,
 };
 use crate::http::middleware::{
     require_event_manager, require_owner, resolve_active_organization,
@@ -138,6 +138,25 @@ pub fn routes(route: &mut Router, app_domain: &str, portal_base_domain: &str) {
                         route.post(
                             "/dashboard/event/{event_id}/form/{field_id}/arsipkan",
                             event_forms::archive,
+                        );
+
+                        route.get(
+                            "/dashboard/event/{event_id}/konten",
+                            event_documents::konten_page,
+                        );
+                        route
+                            .post(
+                                "/dashboard/event/{event_id}/dokumen",
+                                event_documents::store,
+                            )
+                            .middleware(LimitBody::megabytes(12));
+                        route.get(
+                            "/dashboard/event/{event_id}/dokumen/{doc_id}/unduh",
+                            event_documents::download_app,
+                        );
+                        route.post(
+                            "/dashboard/event/{event_id}/dokumen/{doc_id}/arsipkan",
+                            event_documents::archive,
                         );
                     });
 
