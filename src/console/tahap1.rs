@@ -3,6 +3,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use laravel::console::{Console, command};
 use laravel::db;
+use laravel::mail::{self, Message};
 use laravel::model::create;
 use laravel::storage;
 use laravel::task;
@@ -215,6 +216,23 @@ async fn run_cloud_checks(
         "TAHAP 1 CLOUD VERIFY: PASS (created={created}, quota_full={quota_full}, terisi={}, reg_count={reg_count}, expiry={released_first}->{released_second} terisi={}, storage=ok, signed_url=ok, cleanup=done)",
         cat.terisi, cat_after_expiry.terisi
     ))
+}
+
+/// Enqueue a test email to verify live queue worker and mail provider (Resend).
+#[command("tahap1:test-mail")]
+pub async fn test_mail(
+    /// Recipient email address.
+    email: String,
+    console: &mut Console,
+) -> laravel::Result<()> {
+    let recipient = email.trim();
+    let message = Message::new()
+        .subject("Uji Email Ranavault (Tahap 1)")
+        .text("Halo! Email uji Ranavault lewat antrean database dan Resend dari Laravel Cloud Singapore berhasil terkirim.");
+
+    mail::to(recipient).queue(message).await?;
+    console.line(format!("Queued test email to {recipient}. Run `queue:work` to deliver."));
+    Ok(())
 }
 
 /// Remove the temporary demo events seeded by `tahap1:seed`.
