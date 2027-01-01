@@ -1,0 +1,207 @@
+import { Link, usePage } from '@inertiajs/react';
+import type { ReactNode } from 'react';
+import type { SharedProps } from '../types';
+import DashboardLayout from './DashboardLayout';
+
+export interface EventSummaryRecord {
+    id: number;
+    organization_id?: number;
+    subdomain: string;
+    judul: string;
+    status: string;
+    phase: string;
+    jenis: string;
+    deskripsi_singkat?: string | null;
+    jadwal_teks?: string | null;
+    lokasi?: string | null;
+    tanggal_mulai?: string | null;
+    tanggal_selesai?: string | null;
+    original_end_date?: string | null;
+    grace_days?: number;
+    mode_akses_peserta?: string;
+    subdomain_terpilih?: boolean;
+    bank_nama?: string | null;
+    rekening_nomor?: string | null;
+    rekening_atas_nama?: string | null;
+    info_pembayaran?: string | null;
+    batas_bayar_jam?: number;
+    published_at?: string | null;
+}
+
+export interface EventBrandingRecord {
+    template_slug: string;
+    nama_penyelenggara: string | null;
+    warna_utama: string;
+    font_pasangan: string;
+    logo_token: string | null;
+    poster_token: string | null;
+}
+
+export interface PriceWaveRecord {
+    id: number;
+    nama: string;
+    harga: number;
+    mulai_pada: string;
+    berakhir_pada: string;
+}
+
+export interface CategoryRecord {
+    id: number;
+    nama: string;
+    slug: string | null;
+    jenis: string;
+    anggota_min: number;
+    anggota_maks: number;
+    deskripsi?: string | null;
+    harga: number;
+    kuota: number;
+    terisi: number;
+    buka_pada?: string | null;
+    tutup_pada?: string | null;
+    tenggat_karya?: string | null;
+    bobot_penilaian?: Array<{ kriteria: string; persen: number }> | null;
+    diarsipkan_pada: string | null;
+    waves: PriceWaveRecord[];
+}
+
+export interface FormFieldRecord {
+    id: number;
+    label: string;
+    jenis: string;
+    wajib: boolean;
+    opsi_json: string[];
+    urutan: number;
+    is_system: boolean;
+    diarsipkan_pada: string | null;
+}
+
+export interface EventSectionRecord {
+    jenis: 'linimasa' | 'faq' | 'kontak' | string;
+    isi_json: unknown;
+    urutan: number;
+    tampil: boolean;
+}
+
+export interface TemplateRecord {
+    slug: string;
+    nama: string;
+    jenis: string;
+    config_json: Record<string, unknown>;
+}
+
+export interface EventPayload {
+    event: EventSummaryRecord | null;
+    branding: EventBrandingRecord;
+    qrisToken: string | null;
+    sections: EventSectionRecord[];
+    templates: TemplateRecord[];
+    categories: CategoryRecord[];
+    formFields: FormFieldRecord[];
+    portalBase: string;
+}
+
+interface EventLayoutProps {
+    event: EventSummaryRecord;
+    portalBase: string;
+    activeTab: 'ringkasan' | 'wizard' | 'kategori' | 'form' | 'pengaturan';
+    description?: string;
+    children: ReactNode;
+}
+
+export default function EventLayout({
+    event,
+    portalBase,
+    activeTab,
+    description,
+    children,
+}: EventLayoutProps) {
+    const page = usePage<SharedProps>();
+    const activeOrg = page.props.org?.active ?? null;
+    const errorFlash = page.props.error ?? null;
+    const canManage = activeOrg?.role === 'pemilik' || activeOrg?.role === 'admin_event';
+
+    const tabs = [
+        { key: 'ringkasan', label: 'Ringkasan', href: `/dashboard/event/${event.id}`, show: true },
+        {
+            key: 'wizard',
+            label: 'Wizard',
+            href: `/dashboard/event/${event.id}/buat/1`,
+            show: canManage,
+        },
+        {
+            key: 'kategori',
+            label: 'Kategori',
+            href: `/dashboard/event/${event.id}/kategori`,
+            show: canManage,
+        },
+        { key: 'form', label: 'Form', href: `/dashboard/event/${event.id}/form`, show: canManage },
+        {
+            key: 'pengaturan',
+            label: 'Pengaturan',
+            href: `/dashboard/event/${event.id}/pengaturan`,
+            show: canManage,
+        },
+    ].filter((t) => t.show);
+
+    const isLive = event.status === 'terbit' || event.status === 'selesai';
+    const portalUrl = `https://${event.subdomain}.${portalBase}`;
+
+    return (
+        <DashboardLayout
+            title={event.judul}
+            description={description ?? `Portal: ${event.subdomain}.${portalBase}`}
+        >
+            {errorFlash ? (
+                <div
+                    role="alert"
+                    className="mb-5 rounded-[var(--radius-card)] border border-[#FECDCA] bg-[#FEF3F2] px-4 py-3 text-[14px] text-[#B42318]"
+                >
+                    {errorFlash}
+                </div>
+            ) : null}
+
+            <div className="mb-6 flex flex-col gap-3 border-b border-[var(--line)] pb-4 sm:flex-row sm:items-center sm:justify-between">
+                <nav
+                    aria-label="Navigasi event"
+                    className="flex flex-wrap items-center gap-1"
+                >
+                    {tabs.map((tab) => {
+                        const active = tab.key === activeTab;
+                        return (
+                            <Link
+                                key={tab.key}
+                                href={tab.href}
+                                aria-current={active ? 'page' : undefined}
+                                className={`inline-flex min-h-[44px] items-center rounded-[var(--radius-control)] px-3 text-[14px] font-medium transition-colors ${
+                                    active
+                                        ? 'bg-[var(--bg)] text-[var(--ink)] ring-1 ring-[var(--line)]'
+                                        : 'text-[var(--ink-muted)] hover:bg-[var(--bg)] hover:text-[var(--ink)]'
+                                }`}
+                            >
+                                {tab.label}
+                            </Link>
+                        );
+                    })}
+                </nav>
+
+                <div className="flex flex-wrap items-center gap-2">
+                    <Link href="/dashboard" className="rv-btn-secondary text-[14px]">
+                        Semua event
+                    </Link>
+                    {isLive ? (
+                        <a
+                            href={portalUrl}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="rv-btn-primary text-[14px]"
+                        >
+                            Buka portal
+                        </a>
+                    ) : null}
+                </div>
+            </div>
+
+            {children}
+        </DashboardLayout>
+    );
+}
