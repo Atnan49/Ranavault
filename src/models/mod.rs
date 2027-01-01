@@ -1,8 +1,11 @@
 mod activity_log;
+mod announcement;
 mod brand_kit;
 mod category;
 mod event;
 mod event_branding;
+mod event_branding_revision;
+mod event_document;
 mod event_report;
 mod event_section;
 mod form_field;
@@ -18,10 +21,13 @@ mod template;
 mod user;
 
 pub use activity_log::ActivityLog;
+pub use announcement::Announcement;
 pub use brand_kit::BrandKit;
 pub use category::Category;
 pub use event::Event;
 pub use event_branding::EventBranding;
+pub use event_branding_revision::EventBrandingRevision;
+pub use event_document::EventDocument;
 pub use event_report::EventReport;
 pub use event_section::EventSection;
 pub use form_field::FormField;

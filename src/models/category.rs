@@ -23,6 +23,7 @@ pub struct Category {
     pub tutup_pada: Option<Timestamp>,
     pub tenggat_karya: Option<Timestamp>,
     pub bobot_penilaian: Option<Value>,
+    pub image_media_id: Option<u64>,
     pub diarsipkan_pada: Option<Timestamp>,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,

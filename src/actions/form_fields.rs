@@ -6,13 +6,13 @@ use crate::models::FormField;
 
 pub const ALLOWED_FIELD_TYPES: [&str; 8] = [
     "teks_pendek",
-    "paragraf",
-    "email",
-    "nomor_hp",
+    "teks_panjang",
+    "angka",
     "pilihan_tunggal",
-    "kotak_centang",
+    "pilihan_ganda",
     "tanggal",
-    "tautan",
+    "whatsapp",
+    "unggah_berkas",
 ];
 
 const SENSITIVE_TERMS: &[&str] = &[
@@ -100,10 +100,10 @@ fn validate_field_input(input: &FormFieldInput) -> Result<(String, String, Strin
                 .collect()
         })
         .unwrap_or_default();
-    if jenis == "pilihan_tunggal" && opsi_clean.is_empty() {
+    if matches!(jenis.as_str(), "pilihan_tunggal" | "pilihan_ganda") && opsi_clean.is_empty() {
         return Err(FormFieldError::Validation(
             "opsi_json",
-            "Tambahkan minimal satu opsi untuk pilihan tunggal.".to_owned(),
+            "Tambahkan minimal satu opsi untuk pilihan tunggal atau ganda.".to_owned(),
         ));
     }
     let opsi_str = serde_json::to_string(&opsi_clean).unwrap_or_else(|_| "[]".to_owned());

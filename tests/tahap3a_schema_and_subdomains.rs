@@ -169,14 +169,17 @@ async fn form_fields_jenis_check_rejects_password_type(app: Application) -> lara
 async fn backup_verify_covers_all_18_domain_tables() -> laravel::Result<()> {
     let app = non_tx_app();
     let report = app.scope(verify_logical_backup_restore).await?;
-    assert_eq!(report.source_counts.len(), 18);
+    assert_eq!(report.source_counts.len(), 21);
     assert_eq!(report.source_counts, report.restored_counts);
     assert_eq!(report.broken_fk_count, 0);
     for table in [
         "templates",
         "media_files",
         "event_brandings",
+        "event_branding_revisions",
         "event_sections",
+        "event_documents",
+        "announcements",
         "price_waves",
         "form_fields",
         "event_reports",

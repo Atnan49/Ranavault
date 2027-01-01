@@ -4,7 +4,7 @@ use laravel::console::{Console, command};
 use laravel::db::{self, AssertSqlSafe};
 use serde_json::{Map, Value};
 
-const CORE_TABLES: [&str; 18] = [
+const CORE_TABLES: [&str; 21] = [
     "users",
     "social_accounts",
     "organizations",
@@ -15,7 +15,10 @@ const CORE_TABLES: [&str; 18] = [
     "media_files",
     "events",
     "event_brandings",
+    "event_branding_revisions",
     "event_sections",
+    "event_documents",
+    "announcements",
     "categories",
     "price_waves",
     "form_fields",
@@ -130,8 +133,14 @@ async fn run_verify(schema_name: &str) -> laravel::Result<BackupVerifyReport> {
          (SELECT COUNT(*) FROM {schema_name}.event_brandings eb LEFT JOIN {schema_name}.templates t ON t.slug = eb.template_slug WHERE t.slug IS NULL) + \
          (SELECT COUNT(*) FROM {schema_name}.event_brandings eb LEFT JOIN {schema_name}.media_files mf ON mf.id = eb.logo_media_id WHERE eb.logo_media_id IS NOT NULL AND mf.id IS NULL) + \
          (SELECT COUNT(*) FROM {schema_name}.event_brandings eb LEFT JOIN {schema_name}.media_files mf ON mf.id = eb.poster_media_id WHERE eb.poster_media_id IS NOT NULL AND mf.id IS NULL) + \
+         (SELECT COUNT(*) FROM {schema_name}.event_branding_revisions r LEFT JOIN {schema_name}.events e ON e.id = r.event_id WHERE e.id IS NULL) + \
+         (SELECT COUNT(*) FROM {schema_name}.event_branding_revisions r LEFT JOIN {schema_name}.users u ON u.id = r.created_by_user_id WHERE r.created_by_user_id IS NOT NULL AND u.id IS NULL) + \
          (SELECT COUNT(*) FROM {schema_name}.event_sections es LEFT JOIN {schema_name}.events e ON e.id = es.event_id WHERE e.id IS NULL) + \
+         (SELECT COUNT(*) FROM {schema_name}.event_documents ed LEFT JOIN {schema_name}.events e ON e.id = ed.event_id WHERE e.id IS NULL) + \
+         (SELECT COUNT(*) FROM {schema_name}.event_documents ed LEFT JOIN {schema_name}.media_files mf ON mf.id = ed.media_file_id WHERE mf.id IS NULL) + \
+         (SELECT COUNT(*) FROM {schema_name}.announcements an LEFT JOIN {schema_name}.events e ON e.id = an.event_id WHERE e.id IS NULL) + \
          (SELECT COUNT(*) FROM {schema_name}.categories c LEFT JOIN {schema_name}.events e ON e.id = c.event_id WHERE e.id IS NULL) + \
+         (SELECT COUNT(*) FROM {schema_name}.categories c LEFT JOIN {schema_name}.media_files mf ON mf.id = c.image_media_id WHERE c.image_media_id IS NOT NULL AND mf.id IS NULL) + \
          (SELECT COUNT(*) FROM {schema_name}.price_waves pw LEFT JOIN {schema_name}.categories c ON c.id = pw.category_id WHERE c.id IS NULL) + \
          (SELECT COUNT(*) FROM {schema_name}.form_fields ff LEFT JOIN {schema_name}.events e ON e.id = ff.event_id WHERE e.id IS NULL) + \
          (SELECT COUNT(*) FROM {schema_name}.registrations r LEFT JOIN {schema_name}.events e ON e.id = r.event_id WHERE e.id IS NULL) + \
@@ -162,7 +171,7 @@ async fn run_verify(schema_name: &str) -> laravel::Result<BackupVerifyReport> {
     })
 }
 
-/// Export all 18 core tables from one REPEATABLE READ snapshot in memory, restore into an isolated UUID schema, verify counts and FK integrity, and clean up.
+/// Export all 21 core tables from one REPEATABLE READ snapshot in memory, restore into an isolated UUID schema, verify counts and FK integrity, and clean up.
 #[command("db:backup-verify")]
 pub async fn backup_verify_cmd(console: &mut Console) -> laravel::Result<()> {
     let report = verify_logical_backup_restore().await?;

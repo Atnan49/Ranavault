@@ -265,7 +265,7 @@ pub async fn create_draft_event(
 
         for (urutan, label, field_kind) in [
             (0_i32, "Nama lengkap", "teks_pendek"),
-            (1_i32, "Email", "email"),
+            (1_i32, "Email", "teks_pendek"),
         ] {
             db::query!(
                 tx,
