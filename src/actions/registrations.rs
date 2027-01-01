@@ -1,7 +1,9 @@
 use laravel::db;
 use laravel::time::ToSpan;
 
-use crate::models::{Category, Registration};
+use crate::actions::categories::resolve_active_wave;
+use crate::actions::events::{EventPhase, compute_event_phase};
+use crate::models::{Category, Event, PriceWave, Registration};
 
 #[derive(Debug, Clone)]
 pub struct ReserveSeatInput {
@@ -23,6 +25,7 @@ pub struct ReserveResult {
 pub enum ReserveError {
     NotFound,
     QuotaFull,
+    RegistrationClosed,
     IdempotencyConflict,
     Database(String),
 }
@@ -32,6 +35,7 @@ enum TxOutcome {
     Existing(Registration),
     NotFound,
     QuotaFull,
+    RegistrationClosed,
     IdempotencyConflict,
 }
 
@@ -52,6 +56,7 @@ pub async fn reserve_seat(input: ReserveSeatInput) -> Result<ReserveResult, Rese
     let nama = input.nama.trim().to_owned();
     let email = input.email.trim().to_ascii_lowercase();
     let now = laravel::now();
+    let now_ts = now.timestamp();
     let kedaluwarsa_pada = now.clone() + input.ttl_minutes.minutes();
 
     let tx_result: laravel::Result<TxOutcome> = db::transaction(async |tx| {
@@ -64,14 +69,61 @@ pub async fn reserve_seat(input: ReserveSeatInput) -> Result<ReserveResult, Rese
             return Ok(check_existing(existing, category_id));
         }
 
+        let Some(event) = Event::find(event_id).await? else {
+            return Ok(TxOutcome::NotFound);
+        };
+        if matches!(
+            compute_event_phase(&event, now_ts),
+            EventPhase::GraceReadOnly | EventPhase::Archived | EventPhase::Blocked
+        ) {
+            return Ok(TxOutcome::RegistrationClosed);
+        }
+
+        let Some(category) = Category::first_where(
+            Category::id.eq(category_id) & Category::event_id.eq(event_id),
+        )
+        .await?
+        else {
+            return Ok(TxOutcome::NotFound);
+        };
+
+        if category.diarsipkan_pada.is_some() {
+            return Ok(TxOutcome::RegistrationClosed);
+        }
+        if let Some(open_at) = category.buka_pada
+            && now_ts < open_at
+        {
+            return Ok(TxOutcome::RegistrationClosed);
+        }
+        if let Some(close_at) = category.tutup_pada
+            && now_ts > close_at
+        {
+            return Ok(TxOutcome::RegistrationClosed);
+        }
+
+        let waves = PriceWave::query()
+            .filter(PriceWave::category_id.eq(category_id))
+            .order_by(PriceWave::mulai_pada.asc())
+            .get()
+            .await?;
+
+        let harga_live = if waves.is_empty() {
+            category.harga
+        } else {
+            let Some(active_wave) = resolve_active_wave(&waves, now_ts) else {
+                return Ok(TxOutcome::RegistrationClosed);
+            };
+            active_wave.harga
+        };
+
         let updated = db::query!(
             tx,
-            "UPDATE categories SET terisi = terisi + 1, updated_at = {now} WHERE id = {category_id} AND event_id = {event_id} AND terisi < kuota RETURNING harga"
+            "UPDATE categories SET terisi = terisi + 1, updated_at = {now} WHERE id = {category_id} AND event_id = {event_id} AND diarsipkan_pada IS NULL AND terisi < kuota RETURNING id"
         )
         .select_one()
         .await?;
 
-        let Some(row) = updated else {
+        let Some(_row) = updated else {
             // Re-check idempotency_key after waiting on the category row lock (handles last-seat replay)...
             if let Some(existing) = Registration::first_where(
                 Registration::event_id.eq(event_id)
@@ -83,7 +135,9 @@ pub async fn reserve_seat(input: ReserveSeatInput) -> Result<ReserveResult, Rese
             }
 
             let exists = Category::first_where(
-                Category::id.eq(category_id) & Category::event_id.eq(event_id),
+                Category::id.eq(category_id)
+                    & Category::event_id.eq(event_id)
+                    & Category::diarsipkan_pada.is_null(),
             )
             .await?
             .is_some();
@@ -91,15 +145,13 @@ pub async fn reserve_seat(input: ReserveSeatInput) -> Result<ReserveResult, Rese
             return Ok(if exists {
                 TxOutcome::QuotaFull
             } else {
-                TxOutcome::NotFound
+                TxOutcome::RegistrationClosed
             });
         };
 
-        let harga: i32 = row.try_get("harga")?;
-
         let inserted = db::query!(
             tx,
-            "INSERT INTO registrations (event_id, category_id, idempotency_key, nama, email, status, harga_saat_daftar, kedaluwarsa_pada, created_at, updated_at) VALUES ({event_id}, {category_id}, {idempotency_key}, {nama}, {email}, 'menunggu_bayar', {harga}, {kedaluwarsa_pada}, {now}, {now}) ON CONFLICT (event_id, idempotency_key) DO NOTHING RETURNING id"
+            "INSERT INTO registrations (event_id, category_id, idempotency_key, nama, email, status, harga_saat_daftar, kedaluwarsa_pada, created_at, updated_at) VALUES ({event_id}, {category_id}, {idempotency_key}, {nama}, {email}, 'menunggu_bayar', {harga_live}, {kedaluwarsa_pada}, {now}, {now}) ON CONFLICT (event_id, idempotency_key) DO NOTHING RETURNING id"
         )
         .select_one()
         .await?;
@@ -136,6 +188,7 @@ pub async fn reserve_seat(input: ReserveSeatInput) -> Result<ReserveResult, Rese
         }),
         Ok(TxOutcome::NotFound) => Err(ReserveError::NotFound),
         Ok(TxOutcome::QuotaFull) => Err(ReserveError::QuotaFull),
+        Ok(TxOutcome::RegistrationClosed) => Err(ReserveError::RegistrationClosed),
         Ok(TxOutcome::IdempotencyConflict) => Err(ReserveError::IdempotencyConflict),
         Err(err) if err.to_string().contains(DUPLICATE_ROLLBACK_MARKER) => {
             let existing = Registration::first_where(

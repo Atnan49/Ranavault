@@ -24,13 +24,18 @@ pub async fn store(
 ) -> laravel::Result<Response> {
     let event = resolve_event(&subdomain).await?;
 
+    let ttl_hours = i64::from(match event.batas_bayar_jam {
+        12 => 12,
+        48 => 48,
+        _ => 24,
+    });
     let result = reserve_seat(ReserveSeatInput {
         event_id: event.id,
         category_id,
         idempotency_key: input.idempotency_key,
         nama: input.nama,
         email: input.email,
-        ttl_minutes: 24 * 60,
+        ttl_minutes: ttl_hours * 60,
     })
     .await;
 
@@ -43,7 +48,7 @@ pub async fn store(
             };
             let upload_url = url::temporary_signed_route(
                 super::proofs::store,
-                24.hours(),
+                ttl_hours.hours(),
                 (&event.subdomain, res.registration.id),
             )?;
             Ok(Response::new(Json(json!({
@@ -62,6 +67,10 @@ pub async fn store(
         Err(ReserveError::NotFound) => Err(laravel::abort(404)),
         Err(ReserveError::QuotaFull) => Ok(Response::new(Json(json!({
             "message": "Kuota kategori sudah penuh."
+        })))
+        .with_status(StatusCode::CONFLICT)),
+        Err(ReserveError::RegistrationClosed) => Ok(Response::new(Json(json!({
+            "message": "Pendaftaran sedang ditutup."
         })))
         .with_status(StatusCode::CONFLICT)),
         Err(ReserveError::IdempotencyConflict) => Ok(Response::new(Json(json!({

@@ -3,8 +3,8 @@ use laravel::http::middleware::{LimitBody, Throttle, ValidateSignature};
 use laravel::prelude::*;
 
 use crate::http::handlers::{
-    account, auth, dashboard, events, invitations, media, organization, passwords, portal,
-    verification, welcome,
+    account, auth, dashboard, event_categories, event_forms, events, invitations, media,
+    organization, passwords, portal, verification, welcome,
 };
 use crate::http::middleware::{
     require_event_manager, require_owner, resolve_active_organization,
@@ -91,6 +91,54 @@ pub fn routes(route: &mut Router, app_domain: &str, portal_base_domain: &str) {
                         );
                         route.post("/dashboard/event/{event_id}/terbitkan", events::publish);
                         route.post("/dashboard/event/{event_id}/arsipkan", events::archive);
+
+                        route.get(
+                            "/dashboard/event/{event_id}/kategori",
+                            event_categories::index,
+                        );
+                        route.post(
+                            "/dashboard/event/{event_id}/kategori",
+                            event_categories::store,
+                        );
+                        route.put(
+                            "/dashboard/event/{event_id}/kategori/{cat_id}",
+                            event_categories::update,
+                        );
+                        route.post(
+                            "/dashboard/event/{event_id}/kategori/{cat_id}/arsipkan",
+                            event_categories::archive,
+                        );
+                        route.delete(
+                            "/dashboard/event/{event_id}/kategori/{cat_id}",
+                            event_categories::destroy,
+                        );
+                        route.post(
+                            "/dashboard/event/{event_id}/kategori/{cat_id}/gelombang",
+                            event_categories::store_wave,
+                        );
+                        route.put(
+                            "/dashboard/event/{event_id}/kategori/{cat_id}/gelombang/{wave_id}",
+                            event_categories::update_wave,
+                        );
+                        route.delete(
+                            "/dashboard/event/{event_id}/kategori/{cat_id}/gelombang/{wave_id}",
+                            event_categories::destroy_wave,
+                        );
+
+                        route.get("/dashboard/event/{event_id}/form", event_forms::index);
+                        route.post("/dashboard/event/{event_id}/form", event_forms::store);
+                        route.put(
+                            "/dashboard/event/{event_id}/form/{field_id}",
+                            event_forms::update,
+                        );
+                        route.post(
+                            "/dashboard/event/{event_id}/form/{field_id}/geser",
+                            event_forms::move_field,
+                        );
+                        route.post(
+                            "/dashboard/event/{event_id}/form/{field_id}/arsipkan",
+                            event_forms::archive,
+                        );
                     });
 
                     route.middleware(require_owner).group(|route| {
