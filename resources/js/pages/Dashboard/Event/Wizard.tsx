@@ -47,7 +47,7 @@ export default function EventWizard({ step, isNew, eventData }: WizardProps) {
         lokasi: event?.lokasi ?? '',
         tanggal_mulai: event?.tanggal_mulai ?? '',
         tanggal_selesai: event?.tanggal_selesai ?? '',
-        mode_akses_peserta: event?.mode_akses_peserta ?? 'tanpa_akun',
+        mode_akses_peserta: event?.mode_akses_peserta ?? 'dengan_akun',
     });
 
     const identityForm = useForm({
@@ -256,7 +256,19 @@ export default function EventWizard({ step, isNew, eventData }: WizardProps) {
                             <select
                                 id="ev-jenis"
                                 value={basicsForm.data.jenis}
-                                onChange={(e) => basicsForm.setData('jenis', e.target.value)}
+                                onChange={(e) => {
+                                    const nextJenis = e.target.value;
+                                    if (isNew) {
+                                        basicsForm.setData({
+                                            ...basicsForm.data,
+                                            jenis: nextJenis,
+                                            mode_akses_peserta:
+                                                nextJenis === 'lomba' ? 'dengan_akun' : 'tanpa_akun',
+                                        });
+                                    } else {
+                                        basicsForm.setData('jenis', nextJenis);
+                                    }
+                                }}
                                 className="rv-input"
                                 disabled={isLocked || isReadOnly}
                             >
@@ -272,6 +284,24 @@ export default function EventWizard({ step, isNew, eventData }: WizardProps) {
                             {basicsForm.errors.jenis ? (
                                 <p className="mt-1.5 text-[13px] text-[var(--danger)]">{basicsForm.errors.jenis}</p>
                             ) : null}
+                        </div>
+
+                        <div>
+                            <label htmlFor="ev-mode-akses" className="rv-label">
+                                Mode akses peserta
+                            </label>
+                            <select
+                                id="ev-mode-akses"
+                                value={basicsForm.data.mode_akses_peserta}
+                                onChange={(e) =>
+                                    basicsForm.setData('mode_akses_peserta', e.target.value)
+                                }
+                                className="rv-input"
+                                disabled={isReadOnly}
+                            >
+                                <option value="dengan_akun">Dengan akun peserta (direkomendasikan untuk lomba)</option>
+                                <option value="tanpa_akun">Tanpa akun (tautan status pendaftaran)</option>
+                            </select>
                         </div>
 
                         <div>
@@ -618,18 +648,112 @@ export default function EventWizard({ step, isNew, eventData }: WizardProps) {
                             <h2 className="text-[20px] font-semibold text-[var(--ink)]">
                                 Langkah 5: Dokumen &amp; buku panduan
                             </h2>
-                            <p className="mt-2 rounded-[var(--radius-card)] border border-[var(--line)] bg-[var(--bg-subtle)] p-4 text-[14px] leading-relaxed text-[var(--ink-muted)]">
-                                Modul dokumen panduan dan pengumuman resmi akan dibuka pada Tahap 3B.
-                                Anda dapat melewati langkah ini dan langsung menyiapkan rekening pembayaran.
+                            <p className="mt-1 text-[14px] text-[var(--ink-muted)]">
+                                Unggah buku panduan atau rulebook (PDF/PNG/JPG/WebP, maks. 10 MB), atau lewati langkah ini dan tambahkan nanti dari tab Konten.
                             </p>
                         </div>
+
+                        {!isReadOnly ? (
+                            <form
+                                onSubmit={(e) => {
+                                    e.preventDefault();
+                                    const fd = new FormData(e.currentTarget);
+                                    const formEl = e.currentTarget;
+                                    router.post(`/dashboard/event/${event.id}/dokumen`, fd, {
+                                        forceFormData: true,
+                                        preserveScroll: true,
+                                        onSuccess: () => {
+                                            setUploadNotice('Dokumen berhasil diunggah.');
+                                            formEl.reset();
+                                        },
+                                        onError: (errors) =>
+                                            setUploadError(
+                                                Object.values(errors).join(' ') || 'Gagal mengunggah dokumen.',
+                                            ),
+                                    });
+                                }}
+                                className="grid gap-3 rounded-[var(--radius-card)] border border-[var(--line)] bg-[var(--bg-subtle)] p-4 sm:grid-cols-2"
+                            >
+                                <div>
+                                    <label htmlFor="wiz-doc-judul" className="rv-label">Judul dokumen</label>
+                                    <input
+                                        id="wiz-doc-judul"
+                                        name="judul"
+                                        type="text"
+                                        required
+                                        maxLength={140}
+                                        className="rv-input"
+                                        placeholder="Contoh: Buku Panduan Lomba"
+                                    />
+                                </div>
+                                <div>
+                                    <label htmlFor="wiz-doc-akses" className="rv-label">Akses</label>
+                                    <select id="wiz-doc-akses" name="akses" defaultValue="umum" className="rv-input">
+                                        <option value="umum">Umum (tampil di portal)</option>
+                                        <option value="peserta">Khusus peserta</option>
+                                    </select>
+                                </div>
+                                <div className="sm:col-span-2">
+                                    <label htmlFor="wiz-doc-file" className="rv-label">Berkas (maks. 10 MB)</label>
+                                    <input
+                                        id="wiz-doc-file"
+                                        name="file"
+                                        type="file"
+                                        required
+                                        accept=".pdf,image/png,image/jpeg,image/webp"
+                                        className="block min-h-[44px] w-full text-[14px]"
+                                    />
+                                </div>
+                                <div className="flex justify-end sm:col-span-2">
+                                    <button type="submit" className="rv-btn-secondary">
+                                        Unggah dokumen
+                                    </button>
+                                </div>
+                            </form>
+                        ) : null}
+
+                        {uploadNotice ? (
+                            <p className="text-[13px] text-[var(--success)]">{uploadNotice}</p>
+                        ) : null}
+                        {uploadError ? (
+                            <p role="alert" className="text-[13px] text-[var(--danger)]">{uploadError}</p>
+                        ) : null}
+
+                        {(eventData.documents ?? []).filter((d) => !d.diarsipkan_pada).length > 0 ? (
+                            <ul className="divide-y divide-[var(--line)] rounded-[var(--radius-card)] border border-[var(--line)]">
+                                {(eventData.documents ?? [])
+                                    .filter((d) => !d.diarsipkan_pada)
+                                    .map((doc) => (
+                                        <li
+                                            key={doc.id}
+                                            className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 text-[14px]"
+                                        >
+                                            <span>
+                                                <strong>{doc.judul}</strong> v{doc.versi} ({doc.akses})
+                                            </span>
+                                            <a
+                                                href={`/dashboard/event/${event.id}/dokumen/${doc.id}/unduh`}
+                                                className="text-[var(--accent)] hover:underline"
+                                            >
+                                                Unduh
+                                            </a>
+                                        </li>
+                                    ))}
+                            </ul>
+                        ) : null}
+
                         <div className="flex flex-wrap justify-between gap-3">
                             <Link href={`/dashboard/event/${event.id}/buat/4`} className="rv-btn-secondary">
                                 Kembali
                             </Link>
-                            <Link href={`/dashboard/event/${event.id}/buat/6`} className="rv-btn-primary">
-                                Lewati ke Pembayaran
-                            </Link>
+                            <div className="flex flex-wrap gap-2">
+                                <Link href={`/dashboard/event/${event.id}/konten`} className="rv-btn-secondary">
+                                    Buka tab Konten
+                                </Link>
+                                <Link href={`/dashboard/event/${event.id}/buat/6`} className="rv-btn-primary">
+                                    Lanjut ke Pembayaran
+                                </Link>
+                            </div>
                         </div>
                     </div>
                 ) : null}
@@ -887,7 +1011,12 @@ export default function EventWizard({ step, isNew, eventData }: WizardProps) {
     return (
         <>
             <Head title={`Wizard · ${event.judul} · Ranavault`} />
-            <EventLayout event={event} portalBase={portalBase} activeTab="wizard">
+            <EventLayout
+                event={event}
+                portalBase={portalBase}
+                portalScheme={eventData.portalScheme}
+                activeTab="wizard"
+            >
                 {stepper}
                 {stepBody}
             </EventLayout>

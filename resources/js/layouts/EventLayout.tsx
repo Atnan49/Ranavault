@@ -60,8 +60,36 @@ export interface CategoryRecord {
     tutup_pada?: string | null;
     tenggat_karya?: string | null;
     bobot_penilaian?: Array<{ kriteria: string; persen: number }> | null;
+    image_token?: string | null;
     diarsipkan_pada: string | null;
     waves: PriceWaveRecord[];
+}
+
+export interface DocumentRecord {
+    id: number;
+    group_key: string;
+    judul: string;
+    versi: number;
+    akses: 'umum' | 'peserta' | string;
+    diarsipkan_pada: string | null;
+    mime_type: string | null;
+    size_bytes: number;
+    original_name: string | null;
+    public_token: string | null;
+    updated_at: string;
+}
+
+export interface AnnouncementRecord {
+    id: number;
+    judul: string;
+    isi: string;
+    akses: 'umum' | 'peserta' | string;
+    disematkan: boolean;
+    kirim_email: boolean;
+    diterbitkan_pada: string | null;
+    email_dikirim_pada: string | null;
+    diarsipkan_pada: string | null;
+    updated_at: string;
 }
 
 export interface FormFieldRecord {
@@ -97,13 +125,16 @@ export interface EventPayload {
     templates: TemplateRecord[];
     categories: CategoryRecord[];
     formFields: FormFieldRecord[];
+    documents?: DocumentRecord[];
     portalBase: string;
+    portalScheme?: string;
 }
 
 interface EventLayoutProps {
     event: EventSummaryRecord;
     portalBase: string;
-    activeTab: 'ringkasan' | 'wizard' | 'kategori' | 'form' | 'pengaturan';
+    portalScheme?: string;
+    activeTab: 'ringkasan' | 'wizard' | 'tampilan' | 'kategori' | 'form' | 'konten' | 'pengaturan';
     description?: string;
     children: ReactNode;
 }
@@ -111,6 +142,7 @@ interface EventLayoutProps {
 export default function EventLayout({
     event,
     portalBase,
+    portalScheme,
     activeTab,
     description,
     children,
@@ -129,12 +161,24 @@ export default function EventLayout({
             show: canManage,
         },
         {
+            key: 'tampilan',
+            label: 'Tampilan',
+            href: `/dashboard/event/${event.id}/tampilan`,
+            show: canManage,
+        },
+        {
             key: 'kategori',
             label: 'Kategori',
             href: `/dashboard/event/${event.id}/kategori`,
             show: canManage,
         },
         { key: 'form', label: 'Form', href: `/dashboard/event/${event.id}/form`, show: canManage },
+        {
+            key: 'konten',
+            label: 'Konten',
+            href: `/dashboard/event/${event.id}/konten`,
+            show: canManage,
+        },
         {
             key: 'pengaturan',
             label: 'Pengaturan',
@@ -144,7 +188,8 @@ export default function EventLayout({
     ].filter((t) => t.show);
 
     const isLive = event.status === 'terbit' || event.status === 'selesai';
-    const portalUrl = `https://${event.subdomain}.${portalBase}`;
+    const scheme = portalScheme === 'http' ? 'http' : 'https';
+    const portalUrl = `${scheme}://${event.subdomain}.${portalBase}`;
 
     return (
         <DashboardLayout

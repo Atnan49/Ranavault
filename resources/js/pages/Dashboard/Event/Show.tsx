@@ -70,7 +70,12 @@ export default function EventShow({ eventData, canManageEvents }: ShowProps) {
     return (
         <>
             <Head title={`${event.judul} · Ranavault`} />
-            <EventLayout event={event} portalBase={portalBase} activeTab="ringkasan">
+            <EventLayout
+                event={event}
+                portalBase={portalBase}
+                portalScheme={eventData.portalScheme}
+                activeTab="ringkasan"
+            >
                 <div className="grid gap-4 sm:grid-cols-3">
                     <div className="rv-card p-5">
                         <p className="text-[13px] text-[var(--ink-muted)]">Status portal</p>

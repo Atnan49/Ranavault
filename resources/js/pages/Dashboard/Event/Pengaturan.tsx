@@ -47,7 +47,12 @@ export default function EventPengaturan({ eventData, isOwner }: PengaturanProps)
     return (
         <>
             <Head title={`Pengaturan · ${event.judul} · Ranavault`} />
-            <EventLayout event={event} portalBase={portalBase} activeTab="pengaturan">
+            <EventLayout
+                event={event}
+                portalBase={portalBase}
+                portalScheme={eventData.portalScheme}
+                activeTab="pengaturan"
+            >
                 <section className="rv-card p-5 sm:p-8">
                     <h2 className="text-[18px] font-semibold text-[var(--ink)]">
                         Pengaturan event
@@ -84,6 +89,35 @@ export default function EventPengaturan({ eventData, isOwner }: PengaturanProps)
                                 onChange={(e) => form.setData('deskripsi_singkat', e.target.value)}
                                 className="rv-input"
                             />
+                        </div>
+
+                        <div className="grid gap-4 sm:grid-cols-2">
+                            <div>
+                                <label htmlFor="set-jadwal" className="rv-label">Teks jadwal</label>
+                                <input
+                                    id="set-jadwal"
+                                    type="text"
+                                    maxLength={160}
+                                    value={form.data.jadwal_teks}
+                                    disabled={isReadOnly}
+                                    onChange={(e) => form.setData('jadwal_teks', e.target.value)}
+                                    className="rv-input"
+                                    placeholder="Contoh: 12-14 September 2027"
+                                />
+                            </div>
+                            <div>
+                                <label htmlFor="set-lokasi" className="rv-label">Lokasi</label>
+                                <input
+                                    id="set-lokasi"
+                                    type="text"
+                                    maxLength={200}
+                                    value={form.data.lokasi}
+                                    disabled={isReadOnly}
+                                    onChange={(e) => form.setData('lokasi', e.target.value)}
+                                    className="rv-input"
+                                    placeholder="Contoh: Aula Timur / Daring"
+                                />
+                            </div>
                         </div>
 
                         <div className="grid gap-4 sm:grid-cols-2">
