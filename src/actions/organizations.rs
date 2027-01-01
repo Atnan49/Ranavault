@@ -14,29 +14,6 @@ fn normalize_slug_base(base: &str) -> String {
     }
 }
 
-pub async fn unique_org_slug(base: &str) -> laravel::Result<String> {
-    let stem = normalize_slug_base(base);
-    let mut candidate = stem.clone();
-    let mut suffix = 2u32;
-
-    loop {
-        let exists = db::query!("SELECT 1 FROM organizations WHERE slug = {candidate} LIMIT 1")
-            .select_one()
-            .await?
-            .is_some();
-        if !exists {
-            return Ok(candidate);
-        }
-        if suffix <= 20 {
-            candidate = format!("{stem}-{suffix}");
-            suffix += 1;
-        } else {
-            let rand_part = laravel::str::random(6).to_ascii_lowercase();
-            candidate = format!("{stem}-{rand_part}");
-        }
-    }
-}
-
 pub async fn unique_org_slug_tx(tx: &mut Transaction<'_>, base: &str) -> laravel::Result<String> {
     let stem = normalize_slug_base(base);
     let mut candidate = stem.clone();

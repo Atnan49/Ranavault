@@ -17,6 +17,7 @@ export interface OrgSummary {
 export interface SharedProps {
     name?: string;
     status?: string | null;
+    error?: string | null;
     auth?: {
         user: AuthUser | null;
     };

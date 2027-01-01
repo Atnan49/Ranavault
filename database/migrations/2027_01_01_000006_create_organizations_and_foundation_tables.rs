@@ -55,7 +55,7 @@ pub async fn migrate(tx: &mut Transaction<'_>) -> laravel::Result<()> {
     .await?;
 
     tx.query(
-        "CREATE UNIQUE INDEX organization_invitations_open_unique ON organization_invitations (organization_id, email) WHERE accepted_at IS NULL AND cancelled_at IS NULL",
+        "CREATE UNIQUE INDEX organization_invitations_open_unique ON organization_invitations (organization_id, LOWER(email)) WHERE accepted_at IS NULL AND cancelled_at IS NULL",
     )
     .statement()
     .await?;

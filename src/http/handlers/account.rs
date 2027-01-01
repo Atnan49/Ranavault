@@ -72,12 +72,18 @@ pub async fn update_profile(
 
     let name = input.name.trim().to_owned();
     if email_changed {
-        update!(user {
+        let updated = update!(user {
             name: &name,
             email: &new_email,
             email_verified_at: None::<laravel::time::Timestamp>,
         })
-        .await?;
+        .await;
+        if let Err(err) = updated {
+            if db::is_unique_violation(&err) && err.to_string().contains("users_email") {
+                invalid!(email => "Email sudah dipakai akun lain.");
+            }
+            return Err(err);
+        }
         verification.send_link(&user).await?;
     } else {
         update!(user { name: &name }).await?;
@@ -124,12 +130,18 @@ pub async fn update_password(
 }
 
 pub async fn revoke_other_sessions(
+    auth: Auth<User>,
     Authenticated(user): Authenticated<User>,
     request: Request,
 ) -> laravel::Result<Redirect> {
     let uid = user.id as i64;
     let current_id = request.session().ok().map(|s| s.id().to_owned()).unwrap_or_default();
+    let has_remember_cookie = auth.via_remember().await?
+        || request
+            .header("cookie")
+            .is_some_and(|c| c.contains("remember_web"));
 
+    // shortcut: targets database session table; add driver branch if moving sessions to redis
     db::query!("DELETE FROM sessions WHERE user_id = {uid} AND id <> {current_id}")
         .delete()
         .await?;
@@ -138,6 +150,11 @@ pub async fn revoke_other_sessions(
     db::query!("UPDATE users SET remember_token = {new_token} WHERE id = {uid}")
         .update()
         .await?;
+
+    if has_remember_cookie {
+        let fresh_user = User::find_or_fail(user.id).await?;
+        auth.login(&fresh_user).remember(true).await?;
+    }
 
     record_activity(
         None,

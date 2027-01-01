@@ -23,7 +23,9 @@ pub fn routes(route: &mut Router, app_domain: &str, portal_base_domain: &str) {
             route.get("/auth/google/redirect", auth::google_redirect);
             route.get("/auth/google/callback", auth::google_callback);
             route.get("/lupa-sandi", passwords::show_forgot);
-            route.post("/lupa-sandi", passwords::send_reset_link);
+            route
+                .post("/lupa-sandi", passwords::send_reset_link)
+                .middleware(Throttle::per_minute(5).bucket("password-reset"));
             route.get("/reset-sandi/{token}", passwords::show_reset);
             route.post("/reset-sandi", passwords::reset_password);
         });

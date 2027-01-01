@@ -182,6 +182,15 @@ export default function DashboardLayout({ title, description, children }: Dashbo
                                     ))}
                                 </select>
                             </div>
+                        ) : activeOrg ? (
+                            <div className="mt-4">
+                                <p className="text-[13px] font-medium text-[var(--ink-muted)]">
+                                    Organisasi aktif
+                                </p>
+                                <p className="mt-1 truncate text-[14px] text-[var(--ink)]">
+                                    {activeOrg.nama}
+                                </p>
+                            </div>
                         ) : null}
 
                         <div className="mt-4 border-t border-[var(--line)] pt-4">

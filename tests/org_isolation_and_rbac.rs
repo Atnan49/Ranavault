@@ -461,3 +461,105 @@ async fn inertia_last_owner_demotion_returns_redirect_with_error(
 
     Ok(())
 }
+
+#[laravel::test]
+async fn switch_org_from_org_page_to_non_owner_redirects_to_dashboard(
+    app: Application,
+) -> laravel::Result<()> {
+    let user = create!(User::factory() {
+        name: "Multi Org User",
+        email: "multiorg@kampus.test",
+    })
+    .await?;
+    let (_org_a, _) = make_org_with_member("Org Pemilik", "org-switch-a", &user, "pemilik").await?;
+    let (org_b, _) = make_org_with_member("Org Verifikator", "org-switch-b", &user, "verifikator").await?;
+
+    let res = app
+        .post("/dashboard/organisasi-aktif")
+        .header("host", "ranavault.test")
+        .header("referer", "http://ranavault.test/dashboard/organisasi")
+        .acting_as(&user)
+        .form([("organization_id", org_b.id.to_string().as_str())])
+        .await;
+    res.assert_redirect_to("/dashboard");
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn unchanged_member_role_skips_activity_log(app: Application) -> laravel::Result<()> {
+    let owner = create!(User::factory() {
+        name: "Owner Same",
+        email: "ownersame@kampus.test",
+    })
+    .await?;
+    let member_user = create!(User::factory() {
+        name: "Member Same",
+        email: "membersame@kampus.test",
+    })
+    .await?;
+    let (org, _) = make_org_with_member("Org Same Role", "org-same-role", &owner, "pemilik").await?;
+    let member = create!(OrganizationMember {
+        organization_id: org.id,
+        user_id: member_user.id,
+        peran: "verifikator",
+    })
+    .await?;
+
+    let res = app
+        .put(&format!("/dashboard/organisasi/anggota/{}/peran", member.id))
+        .header("host", "ranavault.test")
+        .acting_as(&owner)
+        .form([("peran", "verifikator")])
+        .await;
+    res.assert_redirect();
+
+    let count = app::models::ActivityLog::query()
+        .filter(
+            app::models::ActivityLog::organization_id.eq(org.id)
+                & app::models::ActivityLog::aksi.eq("member.role_updated"),
+        )
+        .count()
+        .await?;
+    assert_eq!(count, 0);
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn org_profile_and_brand_kit_enforce_max_lengths(app: Application) -> laravel::Result<()> {
+    let owner = create!(User::factory() {
+        name: "Owner Len",
+        email: "ownerlen@kampus.test",
+    })
+    .await?;
+    make_org_with_member("Org Len", "org-len", &owner, "pemilik").await?;
+
+    let long_info = "a".repeat(2001);
+    let info_res = app
+        .put("/dashboard/organisasi/profil")
+        .header("host", "ranavault.test")
+        .acting_as(&owner)
+        .json(json!({
+            "nama": "Org Len",
+            "slug": "org-len",
+            "info_pembayaran": long_info,
+        }))
+        .await;
+    info_res.assert_status(422);
+
+    let long_name = "b".repeat(256);
+    let brand_res = app
+        .put("/dashboard/organisasi/identitas")
+        .header("host", "ranavault.test")
+        .acting_as(&owner)
+        .json(json!({
+            "nama_penyelenggara": long_name,
+            "warna_utama": "#2F5BD8",
+            "font_pasangan": "inter",
+        }))
+        .await;
+    brand_res.assert_status(422);
+
+    Ok(())
+}

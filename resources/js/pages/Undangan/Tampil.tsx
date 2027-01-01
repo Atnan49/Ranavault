@@ -1,4 +1,4 @@
-import { Head, Link, useForm, usePage } from '@inertiajs/react';
+import { Head, Link, router, useForm, usePage } from '@inertiajs/react';
 import { type FormEvent, useState } from 'react';
 import AuthLayout from '../../layouts/AuthLayout';
 import type { SharedProps } from '../../types';
@@ -31,7 +31,7 @@ export default function UndanganTampil({ kode, invitation, loggedIn }: UndanganP
     const onAccept = (event: FormEvent) => {
         event.preventDefault();
         setErrorMsg(null);
-        form.post(`/undangan/${kode}/terima`, {
+        form.post(`/undangan/${encodeURIComponent(kode)}/terima`, {
             onError: (errors) => {
                 setErrorMsg(
                     Object.values(errors)[0] ??
@@ -97,15 +97,32 @@ export default function UndanganTampil({ kode, invitation, loggedIn }: UndanganP
                             </Link>
                         </div>
                     ) : loggedIn ? (
-                        <form onSubmit={onAccept}>
+                        <div className="space-y-3">
+                            {props.auth?.user?.email ? (
+                                <p className="text-[14px] text-[var(--ink-muted)]">
+                                    Masuk sebagai{' '}
+                                    <strong className="text-[var(--ink)]">
+                                        {props.auth.user.email}
+                                    </strong>
+                                </p>
+                            ) : null}
+                            <form onSubmit={onAccept}>
+                                <button
+                                    type="submit"
+                                    disabled={form.processing}
+                                    className="rv-btn-primary w-full"
+                                >
+                                    {form.processing ? 'Memproses...' : 'Terima undangan'}
+                                </button>
+                            </form>
                             <button
-                                type="submit"
-                                disabled={form.processing}
-                                className="rv-btn-primary w-full"
+                                type="button"
+                                onClick={() => router.post('/keluar')}
+                                className="rv-btn-secondary w-full"
                             >
-                                {form.processing ? 'Memproses...' : 'Terima undangan'}
+                                Keluar &amp; ganti akun
                             </button>
-                        </form>
+                        </div>
                     ) : (
                         <Link
                             href={`/masuk?intended=/undangan/${encodeURIComponent(kode)}`}

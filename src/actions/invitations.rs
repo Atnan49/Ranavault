@@ -69,7 +69,7 @@ pub async fn create_invitation(
 
         let cancelled = db::query!(
             tx,
-            "UPDATE organization_invitations SET cancelled_at = {now}, updated_at = {now} WHERE organization_id = {org_id_i64} AND email = {normalized_email} AND accepted_at IS NULL AND cancelled_at IS NULL RETURNING id"
+            "UPDATE organization_invitations SET cancelled_at = {now}, updated_at = {now} WHERE organization_id = {org_id_i64} AND LOWER(email) = {normalized_email} AND accepted_at IS NULL AND cancelled_at IS NULL RETURNING id"
         )
         .select_one()
         .await?;
@@ -117,15 +117,16 @@ pub async fn create_invitation(
     let inv_id = inv_id?;
     let invitation = OrganizationInvitation::find_or_fail(inv_id).await?;
 
-    let app_domain = laravel::config()
-        .section::<crate::config::Domains>()
-        .app_domain();
-    let scheme = if laravel::config().app.url.starts_with("https://") {
-        "https"
+    let cfg = laravel::config();
+    let base_url = cfg.app.url.trim_end_matches('/');
+    let link = if base_url.is_empty() {
+        let app_domain = cfg
+            .section::<crate::config::Domains>()
+            .app_domain();
+        format!("https://{app_domain}/undangan/{raw_token}")
     } else {
-        "http"
+        format!("{base_url}/undangan/{raw_token}")
     };
-    let link = format!("{scheme}://{app_domain}/undangan/{raw_token}");
 
     let message = Message::new()
         .subject(format!("Undangan panitia: {}", org.nama))
@@ -135,6 +136,7 @@ pub async fn create_invitation(
             role.label()
         ));
 
+    // shortcut: mail::queue uses pool connection outside tx; owner can re-send or cancel if queueing fails
     let _ = mail::to(&normalized_email).queue(message).await?;
 
     Ok((invitation, raw_token))
@@ -257,6 +259,27 @@ pub async fn accept_invitation(
         let invite_email: String = existing.try_get("email")?;
         if invite_email.trim().to_ascii_lowercase() != normalized_email {
             return Ok(Err(InviteError::EmailMismatch));
+        }
+
+        let org_id: i64 = existing.try_get("organization_id")?;
+        let expires_at: laravel::time::Timestamp = existing.try_get("expires_at")?;
+        let accepted_at: Option<laravel::time::Timestamp> = existing.try_get("accepted_at")?;
+        let cancelled_at: Option<laravel::time::Timestamp> = existing.try_get("cancelled_at")?;
+        let now_ts: laravel::time::Timestamp = now.clone().into();
+
+        if accepted_at.is_some() || cancelled_at.is_some() || expires_at <= now_ts {
+            return Ok(Err(InviteError::Unavailable));
+        }
+
+        let already_member = db::query!(
+            tx,
+            "SELECT 1 FROM organization_members WHERE organization_id = {org_id} AND user_id = {uid} LIMIT 1"
+        )
+        .select_one()
+        .await?
+        .is_some();
+        if already_member {
+            return Ok(Err(InviteError::AlreadyMember));
         }
 
         let updated = db::query!(

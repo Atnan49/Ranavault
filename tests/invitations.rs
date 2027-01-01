@@ -469,3 +469,76 @@ async fn inertia_accept_mismatch_returns_redirect_with_status(
 
     Ok(())
 }
+
+#[laravel::test]
+async fn existing_member_accepting_open_invite_returns_conflict_without_log(
+    app: Application,
+) -> laravel::Result<()> {
+    let (owner, org) = setup_owner("already-owner@kampus.test", true).await?;
+    let member_user = create!(User::factory() {
+        name: "Sudah Anggota",
+        email: "sudah@kampus.test",
+    })
+    .await?;
+    let (_inv, raw_token) =
+        create_invitation(org.id, owner.id, "sudah@kampus.test", OrgRole::Verifikator).await?;
+
+    create!(OrganizationMember {
+        organization_id: org.id,
+        user_id: member_user.id,
+        peran: "admin_event",
+    })
+    .await?;
+
+    let raw_res = app
+        .post(&format!("/undangan/{raw_token}/terima"))
+        .header("host", "ranavault.test")
+        .acting_as(&member_user)
+        .await;
+    assert_eq!(raw_res.status().as_u16(), 409);
+
+    let inertia_res = app
+        .post(&format!("/undangan/{raw_token}/terima"))
+        .header("host", "ranavault.test")
+        .header("x-inertia", "true")
+        .acting_as(&member_user)
+        .await;
+    inertia_res.assert_redirect();
+
+    let joined_logs = ActivityLog::query()
+        .filter(ActivityLog::organization_id.eq(org.id) & ActivityLog::aksi.eq("member.joined"))
+        .count()
+        .await?;
+    assert_eq!(joined_logs, 0);
+
+    let token_hash = hash_invitation_token(&raw_token);
+    let inv = OrganizationInvitation::first_where(OrganizationInvitation::token_hash.eq(token_hash))
+        .await?
+        .expect("invite still present");
+    assert!(inv.accepted_at.is_none());
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn invitation_link_uses_configured_app_url(app: Application) -> laravel::Result<()> {
+    let mail = mail::fake();
+    let (owner, org) = setup_owner("url-owner@kampus.test", true).await?;
+    let expected_prefix = format!(
+        "{}/undangan/",
+        laravel::config().app.url.trim_end_matches('/')
+    );
+
+    let (_inv, raw_token) =
+        create_invitation(org.id, owner.id, "port-check@kampus.test", OrgRole::AdminEvent).await?;
+
+    let queued = mail.queued::<laravel::mail::Message>();
+    assert_eq!(queued.len(), 1);
+    let body = queued[0].text().unwrap_or_default();
+    assert!(
+        body.contains(&format!("{expected_prefix}{raw_token}")),
+        "expected invite link to start with {expected_prefix}, got body: {body}"
+    );
+
+    Ok(())
+}

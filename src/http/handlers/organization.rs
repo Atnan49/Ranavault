@@ -74,6 +74,7 @@ pub async fn show() -> laravel::Result<Page> {
     .select()
     .await?;
 
+    let now: laravel::time::Timestamp = laravel::now().into();
     let mut invitations = Vec::with_capacity(inv_rows.len());
     for row in inv_rows {
         let id: i64 = row.try_get("id")?;
@@ -87,6 +88,7 @@ pub async fn show() -> laravel::Result<Page> {
             "peran": peran,
             "peran_label": role_label,
             "expires_at": expires_at.to_string(),
+            "is_expired": expires_at <= now,
         }));
     }
 
@@ -152,10 +154,15 @@ pub async fn update_profile(
         .info_pembayaran
         .map(|v| v.trim().to_owned())
         .filter(|v| !v.is_empty());
+    if let Some(ref text) = info
+        && text.chars().count() > 2000
+    {
+        invalid!(info_pembayaran => "Info pembayaran maksimal 2000 karakter.");
+    }
     let org_id = active.id as i64;
     let now = laravel::now();
 
-    db::transaction(async |tx| {
+    let updated = db::transaction(async |tx| {
         db::query!(
             tx,
             "UPDATE organizations SET nama = {nama}, slug = {slug}, info_pembayaran = {info}, updated_at = {now} WHERE id = {org_id}"
@@ -175,7 +182,14 @@ pub async fn update_profile(
         )
         .await
     })
-    .await?;
+    .await;
+
+    if let Err(err) = updated {
+        if db::is_unique_violation(&err) && err.to_string().contains("organizations_slug") {
+            invalid!(slug => "Slug organisasi sudah digunakan.");
+        }
+        return Err(err);
+    }
 
     Ok(Redirect::back().with("status", "Profil organisasi diperbarui."))
 }
@@ -202,6 +216,11 @@ pub async fn update_brand_kit(
         .nama_penyelenggara
         .map(|v| v.trim().to_owned())
         .filter(|v| !v.is_empty());
+    if let Some(ref text) = penyelenggara
+        && text.chars().count() > 255
+    {
+        invalid!(nama_penyelenggara => "Nama penyelenggara maksimal 255 karakter.");
+    }
     let org_id = active.id as i64;
     let now = laravel::now();
 
@@ -232,6 +251,7 @@ pub async fn update_brand_kit(
 
 enum MemberMutationOutcome {
     Updated,
+    Unchanged,
     NotFound,
     LastOwner,
 }
@@ -270,6 +290,10 @@ pub async fn update_member_role(
 
         let current_role: String = row.try_get("peran")?;
         let target_user_id: i64 = row.try_get("user_id")?;
+
+        if current_role == new_role.as_str() {
+            return Ok(MemberMutationOutcome::Unchanged);
+        }
 
         if current_role == OrgRole::Pemilik.as_str() && new_role != OrgRole::Pemilik {
             let cnt_row = db::query!(
@@ -311,6 +335,7 @@ pub async fn update_member_role(
 
     match outcome {
         MemberMutationOutcome::NotFound => Err(laravel::abort(404)),
+        MemberMutationOutcome::Unchanged => Ok(Redirect::back().into_response()),
         MemberMutationOutcome::LastOwner => {
             let msg = "Organisasi wajib memiliki minimal satu pemilik.";
             if is_inertia {
@@ -393,6 +418,7 @@ pub async fn remove_member(
 
     match outcome {
         MemberMutationOutcome::NotFound => Err(laravel::abort(404)),
+        MemberMutationOutcome::Unchanged => Ok(Redirect::back().into_response()),
         MemberMutationOutcome::LastOwner => {
             let msg = "Organisasi wajib memiliki minimal satu pemilik.";
             if is_inertia {

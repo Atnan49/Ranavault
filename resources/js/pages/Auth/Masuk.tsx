@@ -1,5 +1,5 @@
 import { Head, Link, useForm, usePage } from '@inertiajs/react';
-import { type FormEvent, useState } from 'react';
+import { type FormEvent, type KeyboardEvent, useRef, useState } from 'react';
 import AuthLayout from '../../layouts/AuthLayout';
 import type { SharedProps } from '../../types';
 
@@ -10,7 +10,23 @@ interface MasukProps {
 export default function Masuk({ tab = 'masuk' }: MasukProps) {
     const { props } = usePage<SharedProps>();
     const status = props.status ?? null;
+    const error = props.error ?? null;
     const [mode, setMode] = useState<'masuk' | 'daftar'>(tab);
+    const masukTabRef = useRef<HTMLButtonElement | null>(null);
+    const daftarTabRef = useRef<HTMLButtonElement | null>(null);
+
+    const onTabKeyDown = (event: KeyboardEvent<HTMLButtonElement>) => {
+        if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
+            event.preventDefault();
+            const next = mode === 'masuk' ? 'daftar' : 'masuk';
+            setMode(next);
+            if (next === 'masuk') {
+                masukTabRef.current?.focus();
+            } else {
+                daftarTabRef.current?.focus();
+            }
+        }
+    };
 
     const loginForm = useForm({
         email: '',
@@ -55,16 +71,30 @@ export default function Masuk({ tab = 'masuk' }: MasukProps) {
                     </div>
                 ) : null}
 
+                {error ? (
+                    <div
+                        role="alert"
+                        className="mb-5 rounded-[var(--radius-control)] border border-[#F0B4AE] bg-[var(--danger-bg)] px-3.5 py-2.5 text-[14px] text-[var(--danger)]"
+                    >
+                        {error}
+                    </div>
+                ) : null}
+
                 <div
                     role="tablist"
                     aria-label="Pilih mode autentikasi"
                     className="mb-6 grid grid-cols-2 gap-1 rounded-[var(--radius-control)] bg-[var(--bg-subtle)] p-1"
                 >
                     <button
+                        ref={masukTabRef}
+                        id="tab-masuk"
                         type="button"
                         role="tab"
                         aria-selected={mode === 'masuk'}
+                        aria-controls="panel-masuk"
+                        tabIndex={mode === 'masuk' ? 0 : -1}
                         onClick={() => setMode('masuk')}
+                        onKeyDown={onTabKeyDown}
                         className={`min-h-[44px] rounded-[6px] text-[14px] font-medium transition-colors ${
                             mode === 'masuk'
                                 ? 'bg-[var(--bg)] text-[var(--ink)] shadow-xs'
@@ -74,10 +104,15 @@ export default function Masuk({ tab = 'masuk' }: MasukProps) {
                         Masuk
                     </button>
                     <button
+                        ref={daftarTabRef}
+                        id="tab-daftar"
                         type="button"
                         role="tab"
                         aria-selected={mode === 'daftar'}
+                        aria-controls="panel-daftar"
+                        tabIndex={mode === 'daftar' ? 0 : -1}
                         onClick={() => setMode('daftar')}
+                        onKeyDown={onTabKeyDown}
                         className={`min-h-[44px] rounded-[6px] text-[14px] font-medium transition-colors ${
                             mode === 'daftar'
                                 ? 'bg-[var(--bg)] text-[var(--ink)] shadow-xs'
@@ -101,6 +136,11 @@ export default function Masuk({ tab = 'masuk' }: MasukProps) {
                     <span className="h-px flex-1 bg-[var(--line)]" aria-hidden="true" />
                 </div>
 
+                <div
+                    id={mode === 'masuk' ? 'panel-masuk' : 'panel-daftar'}
+                    role="tabpanel"
+                    aria-labelledby={mode === 'masuk' ? 'tab-masuk' : 'tab-daftar'}
+                >
                 {mode === 'masuk' ? (
                     <form onSubmit={onLoginSubmit} className="space-y-4">
                         <div>
@@ -281,6 +321,7 @@ export default function Masuk({ tab = 'masuk' }: MasukProps) {
                         </button>
                     </form>
                 )}
+                </div>
             </AuthLayout>
         </>
     );

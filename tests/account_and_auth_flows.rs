@@ -383,3 +383,112 @@ async fn intended_rejects_backslash_and_protocol_relative_open_redirects(
 
     Ok(())
 }
+
+#[laravel::test]
+async fn authenticated_user_hitting_masuk_redirects_to_dashboard(
+    app: Application,
+) -> laravel::Result<()> {
+    let user = create!(User {
+        name: "Sudah Masuk",
+        email: "home-redirect@kampus.test",
+        email_verified_at: Some(laravel::now()),
+        password: "Password123!",
+    })
+    .await?;
+
+    let res = app
+        .get("/masuk")
+        .header("host", "ranavault.test")
+        .acting_as(&user)
+        .await;
+    res.assert_redirect_to("/dashboard");
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn reset_password_logs_activity_and_invalid_token_uses_indonesian_error(
+    app: Application,
+) -> laravel::Result<()> {
+    let mail = mail::fake();
+    let user = create!(User {
+        name: "Reset Log",
+        email: "resetlog@kampus.test",
+        email_verified_at: Some(laravel::now()),
+        password: "OldPassword123!",
+    })
+    .await?;
+
+    let bad = app
+        .post("/reset-sandi")
+        .header("host", "ranavault.test")
+        .json(json!({
+            "token": "invalid-token-123",
+            "email": user.email.as_str(),
+            "password": "NewPassword123!",
+            "password_confirmation": "NewPassword123!"
+        }))
+        .await;
+    bad.assert_status(422);
+    assert!(
+        bad.text().contains("tidak valid"),
+        "expected Indonesian error message, got: {}",
+        bad.text()
+    );
+
+    app.post("/lupa-sandi")
+        .header("host", "ranavault.test")
+        .form([("email", user.email.as_str())])
+        .await
+        .assert_redirect();
+
+    let emails = mail.queued::<ResetPasswordEmail>();
+    let token = emails[0].mailable().token.clone();
+
+    app.post("/reset-sandi")
+        .header("host", "ranavault.test")
+        .form([
+            ("token", token.as_str()),
+            ("email", user.email.as_str()),
+            ("password", "NewPassword123!"),
+            ("password_confirmation", "NewPassword123!"),
+        ])
+        .await
+        .assert_redirect_to("/masuk");
+
+    let log = ActivityLog::first_where(
+        ActivityLog::actor_user_id.eq(user.id) & ActivityLog::aksi.eq("account.password_changed"),
+    )
+    .await?
+    .expect("password reset activity log");
+    assert!(log.organization_id.is_none());
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn forgot_password_is_throttled_after_five_requests(app: Application) -> laravel::Result<()> {
+    let _mail = mail::fake();
+
+    for i in 0..5 {
+        let res = app
+            .post("/lupa-sandi")
+            .header("host", "ranavault.test")
+            .form([("email", "throttle@kampus.test")])
+            .await;
+        assert!(
+            res.status().as_u16() == 302 || res.status().as_u16() == 303,
+            "request {i} should succeed, got {}",
+            res.status()
+        );
+    }
+
+    let throttled = app
+        .post("/lupa-sandi")
+        .header("host", "ranavault.test")
+        .form([("email", "throttle@kampus.test")])
+        .await;
+    assert_eq!(throttled.status().as_u16(), 429);
+
+    Ok(())
+}

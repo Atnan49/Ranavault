@@ -2,7 +2,10 @@ use laravel::auth::Passwords;
 use laravel::hash::Password;
 use laravel::inertia::{self, Page, props};
 use laravel::prelude::*;
+use laravel::validation::invalid;
+use serde_json::json;
 
+use crate::actions::activity::record_activity;
 use crate::http::handlers::auth;
 use crate::models::User;
 
@@ -63,9 +66,27 @@ pub async fn reset_password(
     passwords: Passwords<User>,
     Valid(input): Valid<ResetPasswordInput>,
 ) -> laravel::Result<Redirect> {
-    passwords
+    let user = match passwords
         .reset(&input.email, &input.token, &input.password)
-        .await?;
+        .await
+    {
+        Ok(user) => user,
+        Err(err) if err.to_string().contains("password reset token is invalid") => {
+            invalid!(email => "Tautan atur ulang kata sandi tidak valid atau sudah kedaluwarsa.");
+        }
+        Err(err) => return Err(err),
+    };
+
+    record_activity(
+        None,
+        Some(user.id),
+        "account.password_changed",
+        "user",
+        Some(user.id),
+        "Kata sandi diatur ulang melalui email",
+        json!({}),
+    )
+    .await?;
 
     Ok(redirect!(auth::show).with("status", "Kata sandi berhasil diperbarui. Silakan masuk."))
 }

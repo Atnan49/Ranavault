@@ -104,6 +104,15 @@ pub async fn accept(
                     .with_status(StatusCode::FORBIDDEN))
             }
         }
+        Err(InviteError::AlreadyMember) => {
+            let msg = "Anda sudah menjadi anggota organisasi ini.";
+            if is_inertia {
+                Ok(Redirect::back().with("status", msg).into_response())
+            } else {
+                Ok(Response::new(Json(json!({ "message": msg })))
+                    .with_status(StatusCode::CONFLICT))
+            }
+        }
         Err(InviteError::Unavailable) => {
             let msg = "Undangan sudah kedaluwarsa, dibatalkan, atau sudah dipakai.";
             if is_inertia {

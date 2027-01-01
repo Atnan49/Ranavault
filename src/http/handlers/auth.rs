@@ -116,9 +116,16 @@ pub async fn login(
 ) -> laravel::Result<Redirect> {
     let email = input.email.trim().to_ascii_lowercase();
 
-    auth.attempt(&email, &input.password)
+    if let Err(err) = auth
+        .attempt(&email, &input.password)
         .remember(input.remember)
-        .await?;
+        .await
+    {
+        if err.to_string().contains("credentials do not match") {
+            invalid!(email => "Email atau kata sandi tidak cocok.");
+        }
+        return Err(err);
+    }
 
     Ok(Redirect::intended(dashboard::index, ()))
 }
@@ -136,9 +143,21 @@ pub async fn google_redirect() -> laravel::Result<Redirect> {
 }
 
 pub async fn google_callback(auth: Auth<User>) -> laravel::Result<Redirect> {
-    let profile = social::user(Provider::new("google")).await?;
+    let profile = match social::user(Provider::new("google")).await {
+        Ok(profile) => profile,
+        Err(social::Error::Denied) => {
+            return Ok(redirect!(show).with("error", "Masuk dengan Google dibatalkan."));
+        }
+        Err(social::Error::InvalidState) => {
+            return Ok(redirect!(show).with(
+                "error",
+                "Sesi login Google sudah kedaluwarsa. Silakan coba lagi.",
+            ));
+        }
+        Err(err) => return Err(err.into()),
+    };
     let Some(email) = profile.verified_email() else {
-        return Ok(redirect!(show).with("status", "Email Google belum terverifikasi."));
+        return Ok(redirect!(show).with("error", "Email Google belum terverifikasi."));
     };
 
     let name = profile.name.as_deref().unwrap_or(email);
@@ -148,7 +167,7 @@ pub async fn google_callback(auth: Auth<User>) -> laravel::Result<Redirect> {
             Ok(Redirect::intended(dashboard::index, ()))
         }
         Err(AuthError::UnverifiedEmailConflict) => Ok(redirect!(show).with(
-            "status",
+            "error",
             "Email sudah terdaftar tetapi belum terverifikasi. Masuk dengan email dan kata sandi terlebih dahulu.",
         )),
         Err(AuthError::Database(message)) => Err(laravel::Error::msg(message)),

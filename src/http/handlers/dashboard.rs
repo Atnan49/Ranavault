@@ -4,7 +4,7 @@ use laravel::prelude::*;
 use serde_json::json;
 
 use crate::http::middleware::{ACTIVE_ORG_SESSION_KEY, current_active_org};
-use crate::models::{Event, OrganizationMember, User};
+use crate::models::{Event, OrgRole, OrganizationMember, User};
 
 #[laravel::input]
 #[validate(authenticated)]
@@ -13,11 +13,13 @@ pub struct SwitchOrgInput {
     pub organization_id: u64,
 }
 
+#[laravel::auth::page(home)]
 pub async fn index() -> laravel::Result<Page> {
     let active = current_active_org()?;
 
     let events = Event::query()
         .filter(Event::organization_id.eq(active.id))
+        .order_by(Event::id.desc())
         .get()
         .await?;
 
@@ -49,18 +51,30 @@ pub async fn index() -> laravel::Result<Page> {
 pub async fn switch_org(
     Authenticated(user): Authenticated<User>,
     session: Session,
+    headers: laravel::http::HeaderMap,
     Valid(input): Valid<SwitchOrgInput>,
 ) -> laravel::Result<Redirect> {
-    let is_member = OrganizationMember::first_where(
+    let member = OrganizationMember::first_where(
         OrganizationMember::user_id.eq(user.id)
             & OrganizationMember::organization_id.eq(input.organization_id),
     )
-    .await?
-    .is_some();
+    .await?;
 
-    laravel::abort_unless(is_member, 403)?;
+    let Some(member) = member else {
+        return Err(laravel::abort(403));
+    };
 
     session.put(ACTIVE_ORG_SESSION_KEY, input.organization_id);
 
-    Ok(Redirect::back().with("status", "Organisasi aktif berhasil diganti."))
+    let is_owner = member.peran == OrgRole::Pemilik.as_str();
+    let from_org_page = headers
+        .get("referer")
+        .and_then(|v| v.to_str().ok())
+        .is_some_and(|r| r.contains("/dashboard/organisasi"));
+
+    if !is_owner && from_org_page {
+        Ok(redirect!(index).with("status", "Organisasi aktif berhasil diganti."))
+    } else {
+        Ok(Redirect::back().with("status", "Organisasi aktif berhasil diganti."))
+    }
 }

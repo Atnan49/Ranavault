@@ -17,6 +17,7 @@ interface InvitationRow {
     peran: string;
     peran_label: string;
     expires_at: string;
+    is_expired: boolean;
 }
 
 interface LogRow {
@@ -127,6 +128,11 @@ function OrgProfileForm({
                     className="rv-input py-2.5"
                     placeholder="Bank, nomor rekening, dan nama penerima"
                 />
+                {profileForm.errors.info_pembayaran ? (
+                    <p className="mt-1.5 text-[13px] text-[var(--danger)]">
+                        {profileForm.errors.info_pembayaran}
+                    </p>
+                ) : null}
             </div>
 
             <button type="submit" disabled={profileForm.processing} className="rv-btn-primary">
@@ -164,6 +170,11 @@ function BrandKitForm({ brandKit }: { brandKit: OrganisasiProps['brandKit'] }) {
                     onChange={(e) => brandForm.setData('nama_penyelenggara', e.target.value)}
                     className="rv-input"
                 />
+                {brandForm.errors.nama_penyelenggara ? (
+                    <p className="mt-1.5 text-[13px] text-[var(--danger)]">
+                        {brandForm.errors.nama_penyelenggara}
+                    </p>
+                ) : null}
             </div>
 
             <div className="grid gap-4 sm:grid-cols-2">
@@ -206,6 +217,11 @@ function BrandKitForm({ brandKit }: { brandKit: OrganisasiProps['brandKit'] }) {
                         <option value="inter">Inter</option>
                         <option value="geist">Geist</option>
                     </select>
+                    {brandForm.errors.font_pasangan ? (
+                        <p className="mt-1.5 text-[13px] text-[var(--danger)]">
+                            {brandForm.errors.font_pasangan}
+                        </p>
+                    ) : null}
                 </div>
             </div>
 
@@ -251,9 +267,12 @@ export default function DashboardOrganisasi({
         );
     };
 
-    const removeMember = (memberId: number) => {
+    const removeMember = (member: MemberRow) => {
+        if (!window.confirm(`Cabut ${member.name} (${member.email}) dari organisasi ini?`)) {
+            return;
+        }
         setMemberError(null);
-        router.delete(`/dashboard/organisasi/anggota/${memberId}`, {
+        router.delete(`/dashboard/organisasi/anggota/${member.id}`, {
             preserveScroll: true,
             onError: () => {
                 setMemberError('Anggota tidak dapat dicabut saat ini.');
@@ -261,8 +280,11 @@ export default function DashboardOrganisasi({
         });
     };
 
-    const cancelInvitation = (invitationId: number) => {
-        router.delete(`/dashboard/organisasi/undangan/${invitationId}`, { preserveScroll: true });
+    const cancelInvitation = (inv: InvitationRow) => {
+        if (!window.confirm(`Batalkan undangan untuk ${inv.email}?`)) {
+            return;
+        }
+        router.delete(`/dashboard/organisasi/undangan/${inv.id}`, { preserveScroll: true });
     };
 
     return (
@@ -356,6 +378,11 @@ export default function DashboardOrganisasi({
                                 {inviteForm.errors.email}
                             </p>
                         ) : null}
+                        {inviteForm.errors.peran ? (
+                            <p className="mt-2 text-[13px] text-[var(--danger)]">
+                                {inviteForm.errors.peran}
+                            </p>
+                        ) : null}
 
                         <div className="mt-6 overflow-x-auto">
                             <h3 className="mb-3 text-[14px] font-medium text-[var(--ink-muted)]">
@@ -404,7 +431,7 @@ export default function DashboardOrganisasi({
                                             <td className="py-3 text-right">
                                                 <button
                                                     type="button"
-                                                    onClick={() => removeMember(member.id)}
+                                                    onClick={() => removeMember(member)}
                                                     className="rv-btn-danger"
                                                 >
                                                     Cabut
@@ -432,12 +459,19 @@ export default function DashboardOrganisasi({
                                                     {inv.email}
                                                 </p>
                                                 <p className="text-[13px] text-[var(--ink-muted)]">
-                                                    Peran: {inv.peran_label}
+                                                    Peran: {inv.peran_label} ·{' '}
+                                                    {inv.is_expired ? (
+                                                        <span className="font-medium text-[var(--danger)]">
+                                                            Kedaluwarsa
+                                                        </span>
+                                                    ) : (
+                                                        <span>Berlaku hingga {inv.expires_at}</span>
+                                                    )}
                                                 </p>
                                             </div>
                                             <button
                                                 type="button"
-                                                onClick={() => cancelInvitation(inv.id)}
+                                                onClick={() => cancelInvitation(inv)}
                                                 className="rv-btn-danger shrink-0"
                                             >
                                                 Batalkan
