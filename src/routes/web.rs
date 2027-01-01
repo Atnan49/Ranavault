@@ -2,7 +2,10 @@ use laravel::auth::{Authenticate, RedirectIfAuthenticated};
 use laravel::http::middleware::{LimitBody, Throttle, ValidateSignature};
 use laravel::prelude::*;
 
-use crate::http::handlers::{account, auth, dashboard, passwords, portal, verification, welcome};
+use crate::http::handlers::{
+    account, auth, dashboard, organization, passwords, portal, verification, welcome,
+};
+use crate::http::middleware::{require_owner, resolve_active_organization};
 
 pub fn routes(route: &mut Router, app_domain: &str, portal_base_domain: &str) {
     let portal_pattern = format!("{{subdomain}}.{portal_base_domain}");
@@ -33,7 +36,6 @@ pub fn routes(route: &mut Router, app_domain: &str, portal_base_domain: &str) {
                 .get("/verifikasi-email/{id}/{hash}", verification::verify)
                 .middleware(Throttle::per_minute(6).bucket("verification-verify"));
 
-            route.get("/dashboard", dashboard::index);
             route.get("/dashboard/akun", account::show);
             route.put("/dashboard/akun/profil", account::update_profile);
             route.put("/dashboard/akun/sandi", account::update_password);
@@ -41,6 +43,30 @@ pub fn routes(route: &mut Router, app_domain: &str, portal_base_domain: &str) {
                 "/dashboard/akun/keluar-perangkat-lain",
                 account::revoke_other_sessions,
             );
+
+            route
+                .middleware(resolve_active_organization)
+                .group(|route| {
+                    route.get("/dashboard", dashboard::index);
+                    route.post("/dashboard/organisasi-aktif", dashboard::switch_org);
+
+                    route.middleware(require_owner).group(|route| {
+                        route.get("/dashboard/organisasi", organization::show);
+                        route.put("/dashboard/organisasi/profil", organization::update_profile);
+                        route.put(
+                            "/dashboard/organisasi/identitas",
+                            organization::update_brand_kit,
+                        );
+                        route.put(
+                            "/dashboard/organisasi/anggota/{member_id}/peran",
+                            organization::update_member_role,
+                        );
+                        route.delete(
+                            "/dashboard/organisasi/anggota/{member_id}",
+                            organization::remove_member,
+                        );
+                    });
+                });
         });
     });
 
