@@ -1,0 +1,172 @@
+use laravel::http::{Response, header};
+use laravel::prelude::*;
+use serde_json::Value;
+
+use super::{
+    escape_html, font_family_css, format_rupiah, load_branding_and_tokens, render_archive_page,
+    resolve_portal_event,
+};
+use crate::actions::events::{EventPhase, contrast_text_for_hex};
+use crate::models::{Category, PriceWave};
+
+pub async fn show(Params((subdomain, slug)): Params<(String, String)>) -> laravel::Result<Response> {
+    let (event, phase) = resolve_portal_event(&subdomain).await?;
+    let (_template_slug, organizer_raw, accent, font, _logo_tok, _poster_tok) =
+        load_branding_and_tokens(&event).await?;
+
+    if phase == EventPhase::Archived {
+        let html = render_archive_page(&event.judul, &organizer_raw, &accent, &font);
+        return Ok(Response::new(html).with_header(header::CONTENT_TYPE, "text/html; charset=utf-8"));
+    }
+
+    let normalized_slug = slug.trim().to_ascii_lowercase();
+    let category = Category::first_where(
+        Category::event_id.eq(event.id)
+            & Category::slug.eq(Some(normalized_slug))
+            & Category::diarsipkan_pada.is_null(),
+    )
+    .await?
+    .or_abort(404)?;
+
+    let waves = PriceWave::query()
+        .filter(PriceWave::category_id.eq(category.id))
+        .order_by(PriceWave::mulai_pada.asc())
+        .get()
+        .await?;
+
+    let now_ts = laravel::now().timestamp();
+    let mut wave_rows = String::new();
+    for w in &waves {
+        let status_label = if now_ts < w.mulai_pada {
+            "Segera dibuka"
+        } else if now_ts > w.berakhir_pada {
+            "Ditutup"
+        } else {
+            "Aktif"
+        };
+        let w_name = escape_html(&w.nama);
+        let w_price = format_rupiah(w.harga);
+        let w_range = escape_html(&format!("{} s.d. {}", w.mulai_pada, w.berakhir_pada));
+        wave_rows.push_str(&format!(
+            r#"<tr><td>{w_name}</td><td>{w_price}</td><td>{w_range}</td><td><span class="badge">{status_label}</span></td></tr>"#
+        ));
+    }
+
+    let waves_block = if wave_rows.is_empty() {
+        format!(
+            r#"<p>Biaya pendaftaran: <strong>{}</strong></p>"#,
+            format_rupiah(category.harga)
+        )
+    } else {
+        format!(
+            r#"<div class="table-wrap"><table><thead><tr><th>Gelombang</th><th>Harga</th><th>Periode (UTC)</th><th>Status</th></tr></thead><tbody>{wave_rows}</tbody></table></div>"#
+        )
+    };
+
+    let bobot_block = category
+        .bobot_penilaian
+        .as_ref()
+        .and_then(Value::as_array)
+        .filter(|arr| !arr.is_empty())
+        .map(|arr| {
+            let mut items = String::new();
+            for item in arr {
+                let k = escape_html(item.get("kriteria").and_then(Value::as_str).unwrap_or(""));
+                let p = item.get("persen").and_then(Value::as_i64).unwrap_or(0);
+                if !k.is_empty() {
+                    items.push_str(&format!(r#"<li><span>{k}</span><strong>{p}%</strong></li>"#));
+                }
+            }
+            if items.is_empty() {
+                String::new()
+            } else {
+                format!(r#"<section class="card"><h2>Bobot penilaian</h2><ul class="score-list">{items}</ul></section>"#)
+            }
+        })
+        .unwrap_or_default();
+
+    let remaining = (category.kuota - category.terisi).max(0);
+    let notice = if phase == EventPhase::GraceReadOnly {
+        "Pendaftaran ditutup."
+    } else if remaining == 0 {
+        "Kuota penuh."
+    } else {
+        "Pendaftaran penuh melalui browser dibuka pada Tahap 4. Halaman ini menampilkan rincian resmi kategori dan jadwal gelombang."
+    };
+
+    let title = escape_html(&event.judul);
+    let cat_name = escape_html(&category.nama);
+    let cat_desc = category
+        .deskripsi
+        .as_deref()
+        .map(escape_html)
+        .unwrap_or_else(|| "Rincian resmi kategori pendaftaran.".to_owned());
+    let organizer = escape_html(&organizer_raw);
+    let format_label = if category.jenis == "tim" {
+        format!("Tim ({} sampai {} orang)", category.anggota_min, category.anggota_maks)
+    } else {
+        "Perorangan".to_owned()
+    };
+    let tenggat_html = category
+        .tenggat_karya
+        .map(|t| format!("<p><strong>Tenggat karya:</strong> {}</p>", escape_html(&t.to_string())))
+        .unwrap_or_default();
+    let on_accent = contrast_text_for_hex(&accent);
+    let font_css = font_family_css(&font);
+
+    let html = format!(
+        r#"<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{cat_name} | {title}</title>
+<meta property="og:title" content="{cat_name} | {title}">
+<meta property="og:description" content="{cat_desc}">
+<meta property="og:type" content="website">
+<style>
+:root {{ --accent: {accent}; --on-accent: {on_accent}; --line: #E6E8EB; --muted: #5B6068; --ink: #15171A; }}
+* {{ box-sizing: border-box; }}
+body {{ margin: 0; font-family: {font_css}; background: #F6F7F8; color: var(--ink); line-height: 1.6; }}
+.wrap {{ max-width: 820px; margin: 0 auto; padding: 32px 20px 64px; }}
+.back {{ display: inline-flex; align-items: center; min-height: 44px; color: var(--accent); text-decoration: none; font-weight: 500; }}
+.card {{ background: #FFFFFF; border: 1px solid var(--line); border-radius: 12px; padding: 24px; margin-top: 16px; }}
+h1 {{ font-size: clamp(26px, 4vw, 38px); line-height: 1.15; margin: 8px 0 12px; }}
+h2 {{ font-size: 20px; margin: 0 0 12px; }}
+.table-wrap {{ overflow-x: auto; }}
+table {{ width: 100%; border-collapse: collapse; font-size: 14px; }}
+th, td {{ text-align: left; padding: 10px 8px; border-bottom: 1px solid var(--line); }}
+.badge {{ display: inline-block; padding: 3px 8px; border-radius: 999px; background: #EEF2FF; color: var(--accent); font-weight: 600; font-size: 12px; }}
+.score-list {{ list-style: none; padding: 0; margin: 0; display: grid; gap: 8px; }}
+.score-list li {{ display: flex; justify-content: space-between; border-bottom: 1px solid var(--line); padding-bottom: 6px; }}
+.notice {{ background: #F0F4FF; border: 1px solid #C9D8FF; color: #1E3A8A; border-radius: 10px; padding: 14px 16px; margin-top: 16px; }}
+footer {{ margin-top: 32px; font-size: 13px; color: var(--muted); display: flex; justify-content: space-between; flex-wrap: wrap; gap: 12px; }}
+</style>
+</head>
+<body>
+<main class="wrap">
+<a href="/" class="back">&larr; Kembali ke {title}</a>
+<section class="card">
+<h1>{cat_name}</h1>
+<p style="color:#5B6068;">{cat_desc}</p>
+<p><strong>Format:</strong> {format_label} | <strong>Sisa kuota:</strong> {remaining} dari {kuota}</p>
+{tenggat_html}
+<div class="notice" role="status">{notice}</div>
+</section>
+<section class="card">
+<h2>Biaya &amp; gelombang</h2>
+{waves_block}
+</section>
+{bobot_block}
+<footer>
+<span>Diselenggarakan oleh {organizer}</span>
+<span>Ranavault</span>
+</footer>
+</main>
+</body>
+</html>"#,
+        kuota = category.kuota
+    );
+
+    Ok(Response::new(html).with_header(header::CONTENT_TYPE, "text/html; charset=utf-8"))
+}

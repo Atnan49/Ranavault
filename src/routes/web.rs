@@ -171,7 +171,11 @@ pub fn routes(route: &mut Router, app_domain: &str, portal_base_domain: &str) {
 
     route.domain(&portal_pattern).group(|route| {
         route.get("/", portal::home::show);
+        route.get("/kategori/{slug}", portal::categories::show);
         route.get("/media/{token}", media::show_portal);
+        route
+            .post("/lapor", portal::reports::store)
+            .middleware(Throttle::per_minute(5).bucket("event-report"));
         route.post("/daftar/{category_id}", portal::registrations::store);
         route
             .post("/status/{registration_id}/bukti", portal::proofs::store)
