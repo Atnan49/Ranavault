@@ -1,6 +1,7 @@
 pub mod account;
 pub mod auth;
 pub mod dashboard;
+pub mod event_announcements;
 pub mod event_categories;
 pub mod event_documents;
 pub mod event_forms;

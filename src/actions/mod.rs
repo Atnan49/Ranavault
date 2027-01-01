@@ -1,4 +1,5 @@
 pub mod activity;
+pub mod announcements;
 pub mod auth;
 pub mod categories;
 pub mod documents;

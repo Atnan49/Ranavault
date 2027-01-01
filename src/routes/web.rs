@@ -3,8 +3,8 @@ use laravel::http::middleware::{LimitBody, Throttle, ValidateSignature};
 use laravel::prelude::*;
 
 use crate::http::handlers::{
-    account, auth, dashboard, event_categories, event_documents, event_forms, events, invitations,
-    media, organization, passwords, portal, verification, welcome,
+    account, auth, dashboard, event_announcements, event_categories, event_documents, event_forms,
+    events, invitations, media, organization, passwords, portal, verification, welcome,
 };
 use crate::http::middleware::{
     require_event_manager, require_owner, resolve_active_organization,
@@ -157,6 +157,23 @@ pub fn routes(route: &mut Router, app_domain: &str, portal_base_domain: &str) {
                         route.post(
                             "/dashboard/event/{event_id}/dokumen/{doc_id}/arsipkan",
                             event_documents::archive,
+                        );
+
+                        route.post(
+                            "/dashboard/event/{event_id}/pengumuman",
+                            event_announcements::store,
+                        );
+                        route.put(
+                            "/dashboard/event/{event_id}/pengumuman/{ann_id}",
+                            event_announcements::update,
+                        );
+                        route.post(
+                            "/dashboard/event/{event_id}/pengumuman/{ann_id}/kirim-email",
+                            event_announcements::send_email,
+                        );
+                        route.post(
+                            "/dashboard/event/{event_id}/pengumuman/{ann_id}/arsipkan",
+                            event_announcements::archive,
                         );
                     });
 

@@ -83,6 +83,10 @@ pub async fn konten_page(Params(event_id): Params<u64>) -> laravel::Result<Page>
         .await
         .map_err(|_| laravel::abort(404))?;
     let documents = load_documents_json(event.id, active.id).await?;
+    let announcements =
+        crate::http::handlers::event_announcements::load_announcements_json(event.id).await?;
+    let recipient_count =
+        crate::actions::announcements::count_announcement_recipients(event.id).await?;
     let portal_base = laravel::config()
         .section::<crate::config::Domains>()
         .portal_base_domain();
@@ -100,8 +104,8 @@ pub async fn konten_page(Params(event_id): Params<u64>) -> laravel::Result<Page>
                 "phase": phase.as_str(),
             }),
             "documents" => documents,
-            "announcements" => json!([]),
-            "recipientCount" => 0,
+            "announcements" => announcements,
+            "recipientCount" => recipient_count,
             "portalBase" => portal_base,
             "portalScheme" => portal_scheme,
         },
