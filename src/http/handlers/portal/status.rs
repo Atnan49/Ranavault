@@ -313,6 +313,8 @@ pub async fn show(
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" type="image/svg+xml" href="/favicon.svg">
+<link rel="icon" href="/favicon.ico" sizes="32x32">
 <meta name="referrer" content="no-referrer">
 <title>Status {nomor_display} | {title}</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -451,7 +453,9 @@ fn render_status_error_html(tok: &str, heading: &str, msg: &str, status: StatusC
     let heading_esc = escape_html(heading);
     let msg_esc = escape_html(msg);
     let html = format!(
-        r#"<!DOCTYPE html><html lang="id"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="referrer" content="no-referrer"><title>{heading_esc}</title><style>body{{margin:0;background:#090A0C;color:#FEFFFF;font-family:Inter,system-ui,sans-serif;display:grid;place-items:center;min-height:100dvh;padding:20px}}.card{{max-width:480px;background:#131417;border:1px solid #6E252C;border-radius:12px;padding:28px}}h1{{font-size:22px;margin:0 0 10px;color:#FCA5A5}}p{{color:#AFB0B2;line-height:1.5;margin:0 0 20px}}a{{display:inline-flex;align-items:center;min-height:44px;padding:0 20px;border-radius:999px;background:#FDFDFD;color:#0C0C0F;text-decoration:none;font-weight:600}}</style></head><body><main class="card"><h1>{heading_esc}</h1><p>{msg_esc}</p><a href="/status/{tok_esc}">Kembali ke halaman status</a></main></body></html>"#
+        r#"<!DOCTYPE html><html lang="id"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" type="image/svg+xml" href="/favicon.svg">
+<link rel="icon" href="/favicon.ico" sizes="32x32"><meta name="referrer" content="no-referrer"><title>{heading_esc}</title><style>body{{margin:0;background:#090A0C;color:#FEFFFF;font-family:Inter,system-ui,sans-serif;display:grid;place-items:center;min-height:100dvh;padding:20px}}.card{{max-width:480px;background:#131417;border:1px solid #6E252C;border-radius:12px;padding:28px}}h1{{font-size:22px;margin:0 0 10px;color:#FCA5A5}}p{{color:#AFB0B2;line-height:1.5;margin:0 0 20px}}a{{display:inline-flex;align-items:center;min-height:44px;padding:0 20px;border-radius:999px;background:#FDFDFD;color:#0C0C0F;text-decoration:none;font-weight:600}}</style></head><body><main class="card"><h1>{heading_esc}</h1><p>{msg_esc}</p><a href="/status/{tok_esc}">Kembali ke halaman status</a></main></body></html>"#
     );
     Response::new(html)
         .with_status(status)

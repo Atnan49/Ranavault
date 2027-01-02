@@ -131,7 +131,9 @@ fn render_peserta_error_html(msg: &str, back_href: &str, status: StatusCode) -> 
     let msg_esc = escape_html(msg);
     let back_esc = escape_html(back_href);
     let html = format!(
-        r#"<!DOCTYPE html><html lang="id"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="referrer" content="no-referrer"><title>Tidak dapat diproses</title><style>body{{margin:0;background:#090A0C;color:#FEFFFF;font-family:Inter,system-ui,sans-serif;display:grid;place-items:center;min-height:100dvh;padding:20px}}.card{{max-width:480px;background:#131417;border:1px solid #6E252C;border-radius:12px;padding:28px}}h1{{font-size:22px;margin:0 0 10px;color:#FCA5A5}}p{{color:#AFB0B2;line-height:1.5;margin:0 0 20px}}a{{display:inline-flex;align-items:center;min-height:44px;padding:0 20px;border-radius:999px;background:#FDFDFD;color:#0C0C0F;text-decoration:none;font-weight:600}}</style></head><body><main class="card"><h1>Permintaan tidak dapat diproses</h1><p>{msg_esc}</p><a href="{back_esc}">Kembali ke Dashboard</a></main></body></html>"#
+        r#"<!DOCTYPE html><html lang="id"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" type="image/svg+xml" href="/favicon.svg">
+<link rel="icon" href="/favicon.ico" sizes="32x32"><meta name="referrer" content="no-referrer"><title>Tidak dapat diproses</title><style>body{{margin:0;background:#090A0C;color:#FEFFFF;font-family:Inter,system-ui,sans-serif;display:grid;place-items:center;min-height:100dvh;padding:20px}}.card{{max-width:480px;background:#131417;border:1px solid #6E252C;border-radius:12px;padding:28px}}h1{{font-size:22px;margin:0 0 10px;color:#FCA5A5}}p{{color:#AFB0B2;line-height:1.5;margin:0 0 20px}}a{{display:inline-flex;align-items:center;min-height:44px;padding:0 20px;border-radius:999px;background:#FDFDFD;color:#0C0C0F;text-decoration:none;font-weight:600}}</style></head><body><main class="card"><h1>Permintaan tidak dapat diproses</h1><p>{msg_esc}</p><a href="{back_esc}">Kembali ke Dashboard</a></main></body></html>"#
     );
     no_store_html(html, status)
 }
@@ -182,6 +184,8 @@ fn render_peserta_shell(
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" type="image/svg+xml" href="/favicon.svg">
+<link rel="icon" href="/favicon.ico" sizes="32x32">
 <meta name="referrer" content="no-referrer">
 <title>{heading} | Dashboard Peserta | {title}</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -336,7 +340,9 @@ pub async fn show(
     }
     if event.mode_akses_peserta != "dengan_akun" {
         let html = format!(
-            r#"<!DOCTYPE html><html lang="id"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Dashboard tanpa akun</title><style>body{{margin:0;background:#090A0C;color:#FEFFFF;font-family:Inter,system-ui,sans-serif;display:grid;place-items:center;min-height:100dvh;padding:20px}}.card{{max-width:480px;background:#131417;border:1px solid #1E2024;border-radius:16px;padding:28px}}h1{{font-size:24px;margin:0 0 10px}}p{{color:#AFB0B2;line-height:1.5;margin:0 0 20px}}a{{display:inline-flex;align-items:center;min-height:44px;padding:0 20px;border-radius:999px;background:#FDFDFD;color:#0C0C0F;text-decoration:none;font-weight:600}}</style></head><body><main class="card"><h1>Pendaftaran tanpa akun</h1><p>Event ini menggunakan tautan status yang dikirim ke email Anda, tanpa akun peserta.</p><a href="/">Kembali ke Beranda Event</a></main></body></html>"#
+            r#"<!DOCTYPE html><html lang="id"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" type="image/svg+xml" href="/favicon.svg">
+<link rel="icon" href="/favicon.ico" sizes="32x32"><title>Dashboard tanpa akun</title><style>body{{margin:0;background:#090A0C;color:#FEFFFF;font-family:Inter,system-ui,sans-serif;display:grid;place-items:center;min-height:100dvh;padding:20px}}.card{{max-width:480px;background:#131417;border:1px solid #1E2024;border-radius:16px;padding:28px}}h1{{font-size:24px;margin:0 0 10px}}p{{color:#AFB0B2;line-height:1.5;margin:0 0 20px}}a{{display:inline-flex;align-items:center;min-height:44px;padding:0 20px;border-radius:999px;background:#FDFDFD;color:#0C0C0F;text-decoration:none;font-weight:600}}</style></head><body><main class="card"><h1>Pendaftaran tanpa akun</h1><p>Event ini menggunakan tautan status yang dikirim ke email Anda, tanpa akun peserta.</p><a href="/">Kembali ke Beranda Event</a></main></body></html>"#
         );
         return Ok(no_store_html(html, StatusCode::OK));
     }

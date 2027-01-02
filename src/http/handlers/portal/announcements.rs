@@ -91,6 +91,8 @@ pub async fn index(
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" type="image/svg+xml" href="/favicon.svg">
+<link rel="icon" href="/favicon.ico" sizes="32x32">
 <title>Pengumuman | {title}</title>
 <style>
 :root {{ --accent: {accent}; --on-accent: {on_accent}; --line: #E6E8EB; --ink: #15171A; --muted: #5B6068; }}

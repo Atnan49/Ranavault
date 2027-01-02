@@ -41,3 +41,26 @@ async fn legal_pages_render_on_app_domain_and_404_on_subdomain(
 
     Ok(())
 }
+
+#[laravel::test]
+async fn favicon_assets_are_linked_and_served_without_phone_numbers(
+    app: Application,
+) -> laravel::Result<()> {
+    let home = app.get("/").header("host", "ranavault.test").await;
+    home.assert_ok();
+    let html = home.text();
+    assert!(html.contains(r#"href="/favicon.svg""#));
+    assert!(html.contains(r#"href="/favicon.ico""#));
+    assert!(html.contains(r#"href="/apple-touch-icon.png""#));
+    assert!(!html.contains("+62"));
+    assert!(!html.contains("tel:"));
+
+    let ico = app.get("/favicon.ico").header("host", "ranavault.test").await;
+    ico.assert_ok();
+
+    let svg = app.get("/favicon.svg").header("host", "ranavault.test").await;
+    svg.assert_ok();
+    assert!(svg.text().contains("#DAC6F9"));
+
+    Ok(())
+}
