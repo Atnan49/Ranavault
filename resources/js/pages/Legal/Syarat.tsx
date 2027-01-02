@@ -1,12 +1,28 @@
-import { Head } from '@inertiajs/react';
+import { Head, Link } from '@inertiajs/react';
 import LandingFooter from '../../components/landing/LandingFooter';
 import LandingNav from '../../components/landing/LandingNav';
 
 const SECTIONS = [
     {
+        id: 'identitas',
+        title: 'Identitas penyedia layanan',
+        body: 'Ranavault (https://ranavault.com) adalah layanan perangkat lunak berbasis web yang dikelola oleh Atnan Septian Wijanarko. Alamat usaha: Dusun Teluk, RT 02/RW 03, Desa Sambirejo, Kec. Mantingan, Kab. Ngawi, Jawa Timur 63257. Kontak resmi: support@ranavault.com dan +62 878-3874-8563.',
+    },
+    {
         id: 'layanan',
         title: 'Yang kami sediakan',
         body: 'Portal pendaftaran, dashboard panitia, dan check-in QR. Isi event, harga, dan pelaksanaannya menjadi tanggung jawab penyelenggara.',
+    },
+    {
+        id: 'paket-aktivasi',
+        title: 'Paket layanan & aktivasi digital',
+        body: 'Ranavault menyediakan tiga paket dalam mata uang Rupiah: Gratis (Rp0, hingga 200 peserta per event), Per event (Rp99.000, hingga 1.000 peserta per event), dan Organisasi (Rp699.000 per tahun, event tidak dibatasi). Transaksi di ranavault.com hanya merupakan pembayaran biaya layanan perangkat lunak Ranavault, bukan penampungan dana tiket peserta. Seluruh layanan bersifat digital tanpa pengiriman fisik dan aktif otomatis segera setelah pembayaran terkonfirmasi.',
+    },
+    {
+        id: 'pengembalian',
+        title: 'Pembatalan & pengembalian dana paket',
+        body: 'Pengajuan pembatalan atau pengembalian dana paket berbayar berlaku untuk kondisi tertentu seperti pembayaran ganda, gangguan sistem terverifikasi, atau pembatalan sebelum portal diterbitkan. Ketentuan lengkap tersedia pada halaman Kebijakan Pengembalian Dana.',
+        link: { href: '/pengembalian', label: 'Baca Kebijakan Pengembalian Dana' },
     },
     {
         id: 'pembayaran',
@@ -74,6 +90,14 @@ export default function Syarat() {
                                         <p className="mt-2.5 text-[16px] leading-[1.65] text-[var(--lp-muted)]">
                                             {item.body}
                                         </p>
+                                        {item.link ? (
+                                            <Link
+                                                href={item.link.href}
+                                                className="mt-2 inline-flex min-h-[44px] items-center text-[15px] font-medium text-[var(--lp-ink)] underline underline-offset-4 transition-colors duration-[180ms] hover:text-[var(--lp-lavender)]"
+                                            >
+                                                {item.link.label}
+                                            </Link>
+                                        ) : null}
                                     </section>
                                 ))}
                             </div>

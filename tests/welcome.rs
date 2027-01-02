@@ -22,11 +22,19 @@ async fn legal_pages_render_on_app_domain_and_404_on_subdomain(
     privasi.assert_ok();
     privasi.assert_see(r"Legal\/Privasi");
 
+    let pengembalian = app.get("/pengembalian").header("host", "ranavault.test").await;
+    pengembalian.assert_ok();
+    pengembalian.assert_see(r"Legal\/Pengembalian");
+
     app.get("/syarat")
         .header("host", "arkadia.ranavault.test")
         .await
         .assert_not_found();
     app.get("/privasi")
+        .header("host", "arkadia.ranavault.test")
+        .await
+        .assert_not_found();
+    app.get("/pengembalian")
         .header("host", "arkadia.ranavault.test")
         .await
         .assert_not_found();

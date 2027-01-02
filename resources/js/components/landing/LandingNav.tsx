@@ -4,7 +4,7 @@ import type { SharedProps } from '../../types';
 import { VaultMark } from './FigCraftArt';
 
 interface LandingNavProps {
-    activePath?: '/' | '/syarat' | '/privasi';
+    activePath?: '/' | '/syarat' | '/privasi' | '/pengembalian';
 }
 
 const SECTION_IDS = ['dua-sisi', 'cara-kerja', 'harga', 'tanya-jawab'] as const;

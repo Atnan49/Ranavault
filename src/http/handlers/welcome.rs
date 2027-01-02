@@ -11,3 +11,7 @@ pub async fn syarat() -> Page {
 pub async fn privasi() -> Page {
     inertia::render("Legal/Privasi", props! {})
 }
+
+pub async fn pengembalian() -> Page {
+    inertia::render("Legal/Pengembalian", props! {})
+}

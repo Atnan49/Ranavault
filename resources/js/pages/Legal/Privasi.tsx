@@ -29,9 +29,19 @@ const SECTIONS = [
         body: 'Peserta dapat meminta penghapusan kepada penyelenggara. Panitia dapat menghapus akun dari halaman Akun Saya.',
     },
     {
+        id: 'pembayaran-paket',
+        title: 'Pemrosesan pembayaran paket',
+        body: 'Pembayaran paket berbayar Ranavault diproses melalui penyedia gerbang pembayaran resmi (Midtrans). Ranavault tidak menyimpan nomor kartu, kode CVV, maupun PIN pembayaran pengguna.',
+    },
+    {
         id: 'kebocoran',
         title: 'Bila terjadi kebocoran',
         body: 'Pihak yang terdampak diberi tahu paling lambat 3x24 jam.',
+    },
+    {
+        id: 'kontak-privasi',
+        title: 'Kontak pengelola data',
+        body: 'Pertanyaan atau permintaan terkait data pribadi dapat dikirim ke support@ranavault.com, melalui telepon/WhatsApp +62 878-3874-8563, atau alamat usaha Dusun Teluk, RT 02/RW 03, Desa Sambirejo, Kec. Mantingan, Kab. Ngawi, Jawa Timur 63257.',
     },
 ];
 

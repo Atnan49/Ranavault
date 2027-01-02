@@ -215,6 +215,11 @@ const FAQS = [
         q: 'Bisa dipakai untuk acara selain lomba?',
         a: 'Bisa. Mendukung pendaftaran tanpa akun untuk seminar dan lari komunitas, serta akun tim untuk lomba.',
     },
+    {
+        q: 'Bagaimana cara pembayaran paket dan pengembalian dana?',
+        a: 'Pembayaran paket berbayar Ranavault diproses lewat Midtrans (QRIS, transfer virtual account, dan e-wallet). Karena layanan berbentuk digital, paket aktif otomatis segera setelah pembayaran terkonfirmasi. Ketentuan pengembalian dana dapat dibaca pada halaman Kebijakan Pengembalian Dana.',
+        link: { href: '/pengembalian', label: 'Lihat Kebijakan Pengembalian Dana' },
+    },
 ];
 
 export default function Welcome() {
@@ -691,8 +696,10 @@ export default function Welcome() {
                                     Harga jelas, tanpa potongan uang pendaftaran.
                                 </h2>
                                 <p className="mt-3 max-w-[60ch] text-[16px] leading-[1.6] text-[var(--lp-muted)]">
-                                    Coba seluruh fitur gratis selama berstatus draf. Bayar paket
-                                    hanya saat menerbitkan portal.
+                                    Coba seluruh fitur gratis selama berstatus draf. Pembayaran
+                                    paket adalah biaya layanan perangkat lunak (aktif otomatis
+                                    setelah pembayaran terkonfirmasi), bukan penampungan dana tiket
+                                    peserta.
                                 </p>
                             </Reveal>
 
@@ -795,9 +802,17 @@ export default function Welcome() {
                                                 </span>
                                             </button>
                                             {isOpen ? (
-                                                <p className="pb-6 pr-8 text-[15px] leading-[1.6] text-[var(--lp-muted)]">
-                                                    {item.a}
-                                                </p>
+                                                <div className="pb-6 pr-8 text-[15px] leading-[1.6] text-[var(--lp-muted)]">
+                                                    <p>{item.a}</p>
+                                                    {item.link ? (
+                                                        <Link
+                                                            href={item.link.href}
+                                                            className="mt-2 inline-flex min-h-[44px] items-center font-medium text-[var(--lp-ink)] underline underline-offset-4 transition-colors duration-[180ms] hover:text-[var(--lp-lavender)]"
+                                                        >
+                                                            {item.link.label}
+                                                        </Link>
+                                                    ) : null}
+                                                </div>
                                             ) : null}
                                         </div>
                                     );
