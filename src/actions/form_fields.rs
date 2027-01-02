@@ -4,6 +4,8 @@ use serde_json::Value;
 use crate::actions::events::{EventActionError, ensure_editable, load_org_event};
 use crate::models::FormField;
 
+pub const MAX_ACTIVE_FILE_UPLOAD_FIELDS: i64 = 3;
+
 pub const ALLOWED_FIELD_TYPES: [&str; 8] = [
     "teks_pendek",
     "teks_panjang",
@@ -110,6 +112,42 @@ fn validate_field_input(input: &FormFieldInput) -> Result<(String, String, Strin
     Ok((label, jenis, opsi_str))
 }
 
+async fn ensure_file_upload_cap(
+    event_id: u64,
+    exclude_field_id: Option<u64>,
+) -> Result<(), FormFieldError> {
+    let eid = event_id as i64;
+    let row = match exclude_field_id {
+        Some(fid) => {
+            let excl = fid as i64;
+            db::query!(
+                "SELECT COUNT(*) AS cnt FROM form_fields WHERE event_id = {eid} AND jenis = 'unggah_berkas' AND diarsipkan_pada IS NULL AND id <> {excl}"
+            )
+            .select_one()
+            .await
+        }
+        None => {
+            db::query!(
+                "SELECT COUNT(*) AS cnt FROM form_fields WHERE event_id = {eid} AND jenis = 'unggah_berkas' AND diarsipkan_pada IS NULL"
+            )
+            .select_one()
+            .await
+        }
+    }
+    .map_err(|e| FormFieldError::Database(e.to_string()))?;
+
+    let count = row
+        .and_then(|r| r.try_get::<i64>("cnt").ok())
+        .unwrap_or(0);
+    if count >= MAX_ACTIVE_FILE_UPLOAD_FIELDS {
+        return Err(FormFieldError::Validation(
+            "jenis",
+            "Maksimal 3 isian unggah berkas aktif per event.".to_owned(),
+        ));
+    }
+    Ok(())
+}
+
 pub async fn create_form_field(
     org_id: u64,
     event_id: u64,
@@ -118,6 +156,9 @@ pub async fn create_form_field(
     let event = load_org_event(org_id, event_id).await.map_err(map_event_err)?;
     ensure_editable(&event).map_err(map_event_err)?;
     let (label, jenis, opsi_str) = validate_field_input(&input)?;
+    if jenis == "unggah_berkas" {
+        ensure_file_upload_cap(event_id, None).await?;
+    }
 
     let eid = event_id as i64;
     let max_row = db::query!(
@@ -174,6 +215,9 @@ pub async fn update_form_field(
     }
 
     let (label, jenis, opsi_str) = validate_field_input(&input)?;
+    if jenis == "unggah_berkas" && existing.diarsipkan_pada.is_none() {
+        ensure_file_upload_cap(event_id, Some(field_id)).await?;
+    }
     let fid = field_id as i64;
     let eid = event_id as i64;
     let wajib = input.wajib;

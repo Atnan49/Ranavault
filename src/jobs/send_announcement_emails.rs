@@ -1,11 +1,9 @@
 use laravel::mail::{self, Address, Message};
 use laravel::queue::{Queueable, job};
-use serde_json::Value;
 
-use crate::actions::announcements::{
-    is_valid_simple_email, list_announcement_recipient_emails, sanitize_mail_header_text,
-};
-use crate::models::{Announcement, Event, EventSection};
+use crate::actions::announcements::{list_announcement_recipient_emails, sanitize_mail_header_text};
+use crate::jobs::{load_event_reply_to, resolve_event_mail_from};
+use crate::models::{Announcement, Event};
 
 #[derive(Queueable)]
 pub struct SendAnnouncementEmails {
@@ -31,32 +29,10 @@ impl SendAnnouncementEmails {
             return Ok(());
         }
 
-        let kontak = EventSection::first_where(
-            EventSection::event_id.eq(event.id) & EventSection::jenis.eq("kontak"),
-        )
-        .await?;
-        let reply_to = kontak
-            .and_then(|s| {
-                s.isi_json
-                    .get("email")
-                    .and_then(Value::as_str)
-                    .map(str::trim)
-                    .map(str::to_owned)
-            })
-            .filter(|email| is_valid_simple_email(email));
-
+        let reply_to = load_event_reply_to(event.id).await?;
         let safe_event_name = sanitize_mail_header_text(&event.judul, 80);
         let safe_subject_title = sanitize_mail_header_text(&announcement.judul, 120);
-        let from_email = {
-            let cfg = laravel::config();
-            cfg.mail.from.email().to_owned()
-        };
-
-        let display_from = if safe_event_name.is_empty() {
-            "Ranavault".to_owned()
-        } else {
-            format!("{safe_event_name} via Ranavault")
-        };
+        let (from_email, display_from) = resolve_event_mail_from(&event.judul);
         let subject = format!("[{safe_event_name}] {safe_subject_title}");
 
         for recipient in recipients {
