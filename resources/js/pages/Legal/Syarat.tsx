@@ -6,7 +6,7 @@ const SECTIONS = [
     {
         id: 'identitas',
         title: 'Identitas penyedia layanan',
-        body: 'Ranavault (https://ranavault.com) adalah layanan perangkat lunak berbasis web yang dikelola oleh Atnan Septian Wijanarko. Alamat usaha: Dusun Teluk, RT 02/RW 03, Desa Sambirejo, Kec. Mantingan, Kab. Ngawi, Jawa Timur 63257. Kontak resmi: support@ranavault.com dan +62 823-2398-7559.',
+        body: 'Ranavault (https://ranavault.com) adalah layanan perangkat lunak berbasis web yang dikelola oleh Atnan Septian Wijanarko. Alamat usaha: Dusun Teluk, RT 02/RW 03, Desa Sambirejo, Kec. Mantingan, Kab. Ngawi, Jawa Timur 63257. Kontak resmi: support@ranavault.com.',
     },
     {
         id: 'layanan',

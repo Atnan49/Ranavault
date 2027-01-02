@@ -72,13 +72,6 @@ export default function LandingFooter() {
                             support@ranavault.com
                         </a>
                         <span aria-hidden="true">·</span>
-                        <a
-                            href="tel:+6282323987559"
-                            className="inline-flex min-h-[44px] items-center transition-colors duration-[180ms] hover:text-[var(--lp-ink)]"
-                        >
-                            +62 823-2398-7559
-                        </a>
-                        <span aria-hidden="true">·</span>
                         <span>Ngawi, Jawa Timur</span>
                     </div>
                     <p>Senin sampai Jumat, 09.00 hingga 17.00 WIB</p>
