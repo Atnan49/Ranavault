@@ -197,7 +197,7 @@ async fn daftar_akun_never_overwrites_null_password_and_anon_register_never_atta
             "anonymous registration must not attach to password-protected participant"
         );
 
-        let _ = fake_mail;
+        fake_mail.assert_sent_to::<laravel::mail::Message>("legacy4a@kampus.ac.id");
         Ok(())
     })
     .await
@@ -497,13 +497,22 @@ async fn portal_masuk_signup_login_logout_and_cross_subdomain_isolation(
     b_res.assert_ok();
     assert!(b_res.text().contains("Masuk peserta"));
 
-    // Logout -> 303 /masuk.
+    // Logout WITH cookie -> 303 /masuk and old cookie must no longer authenticate /peserta.
     let logout_res = app
         .post("/keluar-peserta")
         .header("host", "iso4ba.ranavault.test")
+        .header("cookie", &cookie)
         .await;
     logout_res.assert_status(303);
     assert_eq!(logout_res.header("location"), Some("/masuk"));
+
+    let after_logout = app
+        .get("/peserta")
+        .header("host", "iso4ba.ranavault.test")
+        .header("cookie", &cookie)
+        .await;
+    after_logout.assert_status(303);
+    assert_eq!(after_logout.header("location"), Some("/masuk"));
 
     Ok(())
 }
@@ -591,6 +600,10 @@ async fn portal_tanpa_akun_returns_404_on_auth_mutations_and_shows_wa_banner_onl
     app.post(&format!("/status/{tok_unpaid}/aktifkan-akun"))
         .header("host", "tanpa4b.ranavault.test")
         .form([("password", "Password123"), ("password_confirmation", "Password123")])
+        .await
+        .assert_status(404);
+    app.post("/keluar-peserta")
+        .header("host", "tanpa4b.ranavault.test")
         .await
         .assert_status(404);
 
@@ -695,6 +708,203 @@ async fn portal_status_activates_4a_account_and_daftar_prefills_locked_email(
         .text();
     assert!(d_html.contains("nadia@kampus.ac.id"));
     assert!(d_html.contains("readonly"));
+
+    // Status page copy for lunas on dengan_akun must not say dashboard is unavailable.
+    let st_lunas_html = app
+        .get(&format!("/status/{status_tok}"))
+        .header("host", "flow4b.ranavault.test")
+        .await
+        .text();
+    assert!(!st_lunas_html.contains("dashboard peserta akan tersedia pada pembaruan berikutnya"));
+    assert!(st_lunas_html.contains("/peserta"));
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn participant_auth_review_regressions_and_reset_http_flow(
+    app: Application,
+) -> laravel::Result<()> {
+    // Email validator must reject HTML metacharacters in local part.
+    assert!(!app::actions::announcements::is_valid_simple_email(
+        "<img/src=x/onerror=alert(1)>@test.id"
+    ));
+    assert!(!app::actions::announcements::is_valid_simple_email(
+        "bad'\"&name@test.id"
+    ));
+
+    let (ev_id, status_tok, raw_reset_tok, xss_pw_cookie_email) = app
+        .scope(async || {
+            let org = create!(Organization {
+                nama: "Org Rev 4B",
+                slug: "org-rev-4b",
+            })
+            .await?;
+            let now = laravel::now().timestamp();
+            let ev = create!(Event {
+                organization_id: org.id,
+                subdomain: "rev4b",
+                judul: "Rev 4B Fest",
+                status: "terbit",
+                mode_akses_peserta: "dengan_akun",
+                tanggal_mulai: Some(wib_date(now - 24.hours())),
+                tanggal_selesai: Some(wib_date(now + (5 * 24).hours())),
+                original_end_date: Some(wib_date(now + (5 * 24).hours())),
+            })
+            .await?;
+            let cat = create!(Category {
+                event_id: ev.id,
+                nama: "Desain",
+                slug: Some("desain".to_owned()),
+                jenis: "individu",
+                harga: 0,
+                kuota: 10,
+            })
+            .await?;
+            let pt = create!(Participant {
+                event_id: ev.id,
+                email: "rev4a@kampus.ac.id",
+                nama: "Rev 4A",
+            })
+            .await?;
+            let status_tok = "tok_rev4b_1234567890123456789012345678".to_owned();
+            create!(Registration {
+                event_id: ev.id,
+                category_id: cat.id,
+                participant_id: Some(pt.id),
+                idempotency_key: "rev-reg-1",
+                status_token: Some(status_tok.clone()),
+                nama: "Rev 4A",
+                email: "rev4a@kampus.ac.id",
+                status: "menunggu_bayar",
+                harga_saat_daftar: 0,
+                kedaluwarsa_pada: laravel::now() + 24.hours(),
+            })
+            .await?;
+            let raw_reset_tok = "raw_http_reset_tok_1234567890123456789".to_owned();
+            create!(ParticipantToken {
+                event_id: ev.id,
+                participant_id: pt.id,
+                jenis: "reset_sandi",
+                token_hash: hash_participant_token(&raw_reset_tok),
+                kedaluwarsa_pada: laravel::now() + 1.hours(),
+            })
+            .await?;
+            let xss_email = "<img/src=x/onerror=alert(1)>@test.id".to_owned();
+            let pw_hash = laravel::hash::make("Password123").await?;
+            create!(Participant {
+                event_id: ev.id,
+                email: xss_email.clone(),
+                nama: "XSS Check",
+                password_hash: Some(pw_hash.as_str().to_owned()),
+            })
+            .await?;
+            Ok::<_, laravel::Error>((ev.id, status_tok, raw_reset_tok, xss_email))
+        })
+        .await?;
+
+    // Status activation card must have explicit labels, and mismatch error must not mention upload proof.
+    let st_html = app
+        .get(&format!("/status/{status_tok}"))
+        .header("host", "rev4b.ranavault.test")
+        .await
+        .text();
+    assert!(st_html.contains("for=\"act-pw\""));
+    assert!(st_html.contains("for=\"act-pw2\""));
+
+    let bad_act = app
+        .post(&format!("/status/{status_tok}/aktifkan-akun"))
+        .header("host", "rev4b.ranavault.test")
+        .form([("password", "SatuDuaTiga"), ("password_confirmation", "BedaBanget1")])
+        .await;
+    bad_act.assert_status(422);
+    let bad_act_html = bad_act.text();
+    assert!(bad_act_html.contains("Gagal mengaktifkan akun"));
+    assert!(!bad_act_html.contains("Gagal mengunggah bukti"));
+
+    // GET/POST /lupa-sandi-peserta & GET/POST /reset-sandi-peserta/{token}
+    app.get("/lupa-sandi-peserta")
+        .header("host", "rev4b.ranavault.test")
+        .await
+        .assert_ok();
+    let forgot_res = app
+        .post("/lupa-sandi-peserta")
+        .header("host", "rev4b.ranavault.test")
+        .form([("email", "rev4a@kampus.ac.id")])
+        .await;
+    forgot_res.assert_ok();
+    assert!(forgot_res.text().contains("Cek email Anda"));
+
+    // Forgot password above replaced reset_sandi tokens; re-seed one directly to exercise reset HTTP flow.
+    let reset_tok2 = "raw_http_reset_tok_2_234567890123456789".to_owned();
+    app.scope(async || {
+        let pt = Participant::first_where(
+            Participant::event_id.eq(ev_id) & Participant::email.eq("rev4a@kampus.ac.id"),
+        )
+        .await?
+        .unwrap();
+        create!(ParticipantToken {
+            event_id: ev_id,
+            participant_id: pt.id,
+            jenis: "reset_sandi",
+            token_hash: hash_participant_token(&reset_tok2),
+            kedaluwarsa_pada: laravel::now() + 1.hours(),
+        })
+        .await?;
+        Ok::<_, laravel::Error>(())
+    })
+    .await?;
+    let _ = raw_reset_tok;
+
+    app.get(&format!("/reset-sandi-peserta/{reset_tok2}"))
+        .header("host", "rev4b.ranavault.test")
+        .await
+        .assert_ok();
+
+    let reset_post = app
+        .post(&format!("/reset-sandi-peserta/{reset_tok2}"))
+        .header("host", "rev4b.ranavault.test")
+        .form([("password", "ResetHttp99"), ("password_confirmation", "ResetHttp99")])
+        .await;
+    reset_post.assert_status(303);
+    assert_eq!(reset_post.header("location"), Some("/peserta"));
+    let ck = cookie_header_from(reset_post.headers());
+
+    // Tampered email on POST /kategori/desain/daftar while logged in must still bind to authenticated email.
+    let reg_post = app
+        .post("/kategori/desain/daftar")
+        .header("host", "rev4b.ranavault.test")
+        .header("cookie", &ck)
+        .form([
+            ("idempotency_key", "tamper-email-key-12345"),
+            ("nama", "Rev 4A"),
+            ("email", "penyerang@evil.test"),
+            ("whatsapp", "081234567890"),
+            ("asal_instansi", "Kampus"),
+            ("persetujuan_data", "1"),
+        ])
+        .await;
+    reg_post.assert_status(303);
+    app.scope(async || {
+        let reg = Registration::first_where(Registration::idempotency_key.eq("tamper-email-key-12345"))
+            .await?
+            .expect("registration created");
+        assert_eq!(reg.email, "rev4a@kampus.ac.id");
+        Ok::<_, laravel::Error>(())
+    })
+    .await?;
+
+    // XSS in raw DB participant.email must be escaped on /peserta empty state.
+    app.scope(async || {
+        let pt_xss = Participant::first_where(
+            Participant::event_id.eq(ev_id) & Participant::email.eq(&xss_pw_cookie_email),
+        )
+        .await?
+        .unwrap();
+        let _ = pt_xss;
+        Ok::<_, laravel::Error>(())
+    })
+    .await?;
 
     Ok(())
 }

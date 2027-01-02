@@ -105,6 +105,7 @@ pub fn ext_for_mime(mime: &str) -> &'static str {
         "image/png" => "png",
         "image/jpeg" => "jpg",
         "image/webp" => "webp",
+        "application/zip" => "zip",
         _ => "bin",
     }
 }

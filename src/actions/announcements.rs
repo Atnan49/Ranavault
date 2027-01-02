@@ -55,6 +55,7 @@ pub fn is_valid_simple_email(raw: &str) -> bool {
     };
     if local.is_empty()
         || local.len() > 64
+        || local.chars().any(|c| matches!(c, '<' | '>' | '"' | '\'' | '&'))
         || domain.is_empty()
         || domain.contains('@')
         || !domain.contains('.')

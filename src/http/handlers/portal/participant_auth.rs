@@ -213,7 +213,7 @@ a[href], button:not(:disabled) {{ cursor: pointer; }}
 .footer {{ border-top: 1px solid var(--line); }}
 .footer-in {{ max-width: 1120px; margin: 0 auto; padding: 18px 20px; display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; font-size: 13px; color: var(--muted); }}
 .footer-links {{ display: flex; gap: 18px; flex-wrap: wrap; }}
-.footer a {{ color: var(--muted); text-decoration: none; }}
+.footer a {{ color: var(--muted); text-decoration: none; display: inline-flex; align-items: center; min-height: 44px; }}
 .footer a.report {{ color: var(--danger); }}
 @media (max-width: 860px) {{
   .wrap {{ grid-template-columns: minmax(0, 1fr); gap: 28px; padding: 32px 20px; align-items: start; }}
@@ -602,7 +602,13 @@ pub async fn send_reset(
     let (_tpl, organizer_raw, _accent, _font, logo_tok, _poster_tok) =
         load_branding_and_tokens(&event).await?;
 
-    let _ = request_password_reset_or_activation(event.id, &form.email).await;
+    if let Err(err) = request_password_reset_or_activation(event.id, &form.email).await {
+        tracing::error!(
+            event_id = event.id,
+            error = ?err,
+            "participant reset request failed"
+        );
+    }
     let card = format!(
         r#"<h2 class="card-title">Cek email Anda</h2>
 <div class="alert-ok" role="status">{NEUTRAL_NOTICE}</div>
@@ -740,7 +746,10 @@ pub async fn logout(
     session: Session,
     Params(subdomain): Params<String>,
 ) -> laravel::Result<Response> {
-    let (_event, _phase) = resolve_portal_event(&subdomain).await?;
+    let (event, _phase) = resolve_portal_event(&subdomain).await?;
+    if event.mode_akses_peserta != "dengan_akun" {
+        return Err(laravel::abort(404));
+    }
     logout_portal_participant(&session)?;
     Ok(redirect_see_other("/masuk"))
 }

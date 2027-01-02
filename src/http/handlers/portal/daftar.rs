@@ -306,7 +306,7 @@ fn render_daftar_page(
 
     let idem = escape_html(&values.idempotency_key);
     let csrf_esc = escape_html(&laravel::session::csrf_token().unwrap_or_default());
-let email_readonly_attr = if email_locked { "readonly" } else { "" };
+    let email_readonly_attr = if email_locked { "readonly" } else { "" };
     let email_hint_html = if email_locked {
         r#"<p class="hint">Email dikunci sesuai akun peserta Anda yang sedang masuk.</p>"#
     } else {

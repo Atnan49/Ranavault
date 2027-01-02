@@ -167,8 +167,10 @@ pub async fn show(
 <p class="hint" style="margin-top:0;margin-bottom:14px;">Buat kata sandi agar Anda dapat masuk ke dashboard peserta di /peserta untuk memantau tim, dokumen khusus, dan mengumpulkan karya.</p>
 <form method="post" action="/status/{tok_esc}/aktifkan-akun" class="upload-form" style="margin-top:0;">
 <input type="hidden" name="_token" value="{csrf_esc}">
-<input type="password" name="password" required minlength="8" autocomplete="new-password" placeholder="Kata sandi (minimal 8 karakter)" class="select" style="padding:10px 12px;">
-<input type="password" name="password_confirmation" required minlength="8" autocomplete="new-password" placeholder="Konfirmasi kata sandi" class="select" style="padding:10px 12px;">
+<label for="act-pw" class="label">Kata sandi</label>
+<input id="act-pw" type="password" name="password" required minlength="8" autocomplete="new-password" placeholder="Kata sandi (minimal 8 karakter)" class="select" style="padding:10px 12px;">
+<label for="act-pw2" class="label">Konfirmasi kata sandi</label>
+<input id="act-pw2" type="password" name="password_confirmation" required minlength="8" autocomplete="new-password" placeholder="Konfirmasi kata sandi" class="select" style="padding:10px 12px;">
 <button type="submit" class="btn-mint">Aktifkan &amp; Masuk Dashboard</button>
 </form>
 </section>"#
@@ -262,15 +264,22 @@ pub async fn show(
 <p class="hint">Anda akan menerima email begitu pembayaran disetujui atau jika panitia memerlukan perbaikan.</p>
 </div>"#
         ),
-        "lunas" => format!(
-            r#"<h1>Pendaftaran Anda sudah lunas.</h1>
+        "lunas" => {
+            let lunas_hint = if event.mode_akses_peserta == "dengan_akun" {
+                r#"Pantau tim, dokumen khusus, dan karya Anda di <a href="/peserta" style="color:#DAC6F9;font-weight:600;">Dashboard Peserta (/peserta)</a>. Tiket QR akan tersedia pada pembaruan berikutnya."#
+            } else {
+                "Tiket QR akan tersedia pada pembaruan berikutnya."
+            };
+            format!(
+                r#"<h1>Pendaftaran Anda sudah lunas.</h1>
 <p class="lead">Terima kasih, pembayaran untuk {title} telah diverifikasi oleh panitia.</p>
 <div class="card">
 <p class="label">Nomor pendaftaran</p>
 <p class="mono-lg">{nomor_display}</p>
-<p class="hint">Tiket QR dan dashboard peserta akan tersedia pada pembaruan berikutnya.</p>
+<p class="hint">{lunas_hint}</p>
 </div>"#
-        ),
+            )
+        }
         "ditolak" => {
             let reason = latest_payment
                 .as_ref()
@@ -437,17 +446,22 @@ window.showFile = function(input) {{
         .with_header(header::REFERRER_POLICY, "no-referrer"))
 }
 
-fn render_proof_error_html(tok: &str, msg: &str, status: StatusCode) -> Response {
+fn render_status_error_html(tok: &str, heading: &str, msg: &str, status: StatusCode) -> Response {
     let tok_esc = escape_html(tok);
+    let heading_esc = escape_html(heading);
     let msg_esc = escape_html(msg);
     let html = format!(
-        r#"<!DOCTYPE html><html lang="id"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="referrer" content="no-referrer"><title>Gagal mengunggah bukti</title><style>body{{margin:0;background:#090A0C;color:#FEFFFF;font-family:Inter,system-ui,sans-serif;display:grid;place-items:center;min-height:100dvh;padding:20px}}.card{{max-width:480px;background:#131417;border:1px solid #6E252C;border-radius:12px;padding:28px}}h1{{font-size:22px;margin:0 0 10px;color:#FCA5A5}}p{{color:#AFB0B2;line-height:1.5;margin:0 0 20px}}a{{display:inline-flex;align-items:center;min-height:44px;padding:0 20px;border-radius:999px;background:#FDFDFD;color:#0C0C0F;text-decoration:none;font-weight:600}}</style></head><body><main class="card"><h1>Gagal mengunggah bukti</h1><p>{msg_esc}</p><a href="/status/{tok_esc}">Kembali ke halaman status</a></main></body></html>"#
+        r#"<!DOCTYPE html><html lang="id"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="referrer" content="no-referrer"><title>{heading_esc}</title><style>body{{margin:0;background:#090A0C;color:#FEFFFF;font-family:Inter,system-ui,sans-serif;display:grid;place-items:center;min-height:100dvh;padding:20px}}.card{{max-width:480px;background:#131417;border:1px solid #6E252C;border-radius:12px;padding:28px}}h1{{font-size:22px;margin:0 0 10px;color:#FCA5A5}}p{{color:#AFB0B2;line-height:1.5;margin:0 0 20px}}a{{display:inline-flex;align-items:center;min-height:44px;padding:0 20px;border-radius:999px;background:#FDFDFD;color:#0C0C0F;text-decoration:none;font-weight:600}}</style></head><body><main class="card"><h1>{heading_esc}</h1><p>{msg_esc}</p><a href="/status/{tok_esc}">Kembali ke halaman status</a></main></body></html>"#
     );
     Response::new(html)
         .with_status(status)
         .with_header(header::CONTENT_TYPE, "text/html; charset=utf-8")
         .with_header(header::CACHE_CONTROL, "private, no-store")
         .with_header(header::REFERRER_POLICY, "no-referrer")
+}
+
+fn render_proof_error_html(tok: &str, msg: &str, status: StatusCode) -> Response {
+    render_status_error_html(tok, "Gagal mengunggah bukti", msg, status)
 }
 
 pub async fn upload_proof(
@@ -527,8 +541,9 @@ pub async fn activate_account(
         return Err(laravel::abort(404));
     }
     if phase == EventPhase::Archived {
-        return Ok(render_proof_error_html(
+        return Ok(render_status_error_html(
             status_token.trim(),
+            "Gagal mengaktifkan akun",
             "Event telah selesai dan diarsipkan.",
             StatusCode::CONFLICT,
         ));
@@ -544,11 +559,15 @@ pub async fn activate_account(
                 .with_header(header::REFERRER_POLICY, "no-referrer"))
         }
         Err(ParticipantAuthError::NotFound) => Err(laravel::abort(404)),
-        Err(ParticipantAuthError::Conflict(msg)) => {
-            Ok(render_proof_error_html(tok, &msg, StatusCode::CONFLICT))
-        }
-        Err(ParticipantAuthError::Validation(_, msg)) => Ok(render_proof_error_html(
+        Err(ParticipantAuthError::Conflict(msg)) => Ok(render_status_error_html(
             tok,
+            "Gagal mengaktifkan akun",
+            &msg,
+            StatusCode::CONFLICT,
+        )),
+        Err(ParticipantAuthError::Validation(_, msg)) => Ok(render_status_error_html(
+            tok,
+            "Gagal mengaktifkan akun",
             &msg,
             StatusCode::UNPROCESSABLE_ENTITY,
         )),

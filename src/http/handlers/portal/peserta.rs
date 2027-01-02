@@ -219,7 +219,7 @@ h1 {{ font-family: var(--font-serif); font-size: clamp(34px, 4.5vw, 48px); line-
 .pill {{ display: inline-flex; align-items: center; padding: 6px 14px; border-radius: 999px; font-size: 13px; font-weight: 600; background: {badge_bg}; color: {badge_fg}; white-space: nowrap; }}
 .meta-line {{ font-family: var(--font-mono); font-size: 13px; color: var(--muted); margin: 10px 0 0; overflow-wrap: anywhere; }}
 .switcher {{ margin-top: 16px; display: flex; flex-wrap: wrap; gap: 8px; }}
-.switcher a {{ display: inline-flex; align-items: center; min-height: 40px; padding: 0 14px; border-radius: 999px; border: 1px solid var(--line-soft); background: var(--surface); color: var(--muted); text-decoration: none; font-size: 13px; }}
+.switcher a {{ display: inline-flex; align-items: center; min-height: 44px; padding: 0 14px; border-radius: 999px; border: 1px solid var(--line-soft); background: var(--surface); color: var(--muted); text-decoration: none; font-size: 13px; }}
 .switcher a.active {{ background: var(--accent); color: #0C0C0F; border-color: var(--accent); font-weight: 600; }}
 .tabbar {{ display: flex; gap: 24px; border-bottom: 1px solid var(--line); margin: 24px 0 28px; overflow-x: auto; }}
 .tab {{ display: inline-flex; align-items: center; min-height: 48px; color: var(--muted); text-decoration: none; font-size: 14px; font-weight: 500; border-bottom: 2px solid transparent; white-space: nowrap; }}
@@ -244,7 +244,7 @@ h1 {{ font-family: var(--font-serif); font-size: clamp(34px, 4.5vw, 48px); line-
 .file-box {{ display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; border: 1px solid var(--line-soft); background: var(--surface); border-radius: 10px; padding: 14px 16px; margin-bottom: 14px; }}
 .file-name {{ font-family: var(--font-mono); font-size: 13px; color: var(--ink); overflow-wrap: anywhere; }}
 .file-meta {{ font-size: 12px; color: var(--mint); margin: 3px 0 0; }}
-.file-input {{ width: 100%; color: var(--ink); font-size: 14px; min-height: 44px; margin-top: 6px; }}
+.file-input {{ width: 100%; color: var(--ink); font-size: 16px; min-height: 44px; margin-top: 6px; }}
 .btn-white {{ display: inline-flex; align-items: center; justify-content: center; min-height: 46px; padding: 0 24px; border-radius: 999px; border: none; background: #FDFDFD; color: #0C0C0F; font-family: inherit; font-size: 14px; font-weight: 600; text-decoration: none; }}
 .btn-white:hover {{ background: #E9E9EC; }}
 .btn-mint {{ display: inline-flex; align-items: center; justify-content: center; min-height: 46px; padding: 0 22px; border-radius: 999px; border: none; background: var(--mint); color: #0C0C0F; font-family: inherit; font-size: 14px; font-weight: 600; text-decoration: none; }}
@@ -269,7 +269,7 @@ h1 {{ font-family: var(--font-serif); font-size: clamp(34px, 4.5vw, 48px); line-
 .divider-top {{ border-top: 1px solid var(--line); margin-top: 28px; padding-top: 24px; }}
 .footer {{ border-top: 1px solid var(--line); }}
 .footer-in {{ max-width: 1120px; margin: 0 auto; padding: 18px 20px; display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; font-size: 13px; color: var(--muted); }}
-.footer a {{ color: var(--muted); text-decoration: none; }}
+.footer a {{ color: var(--muted); text-decoration: none; display: inline-flex; align-items: center; min-height: 44px; }}
 .footer a.report {{ color: var(--danger); }}
 @media (max-width: 860px) {{
   .grid-main, .grid-2, .grid-3 {{ grid-template-columns: minmax(0, 1fr); gap: 20px; }}
@@ -366,13 +366,14 @@ pub async fn show(
     let Some(reg) = pick_active_registration(&regs, requested_reg) else {
         let tabs_html = r#"<a href="/peserta" class="tab active">Ringkasan</a>"#;
         let body = r#"<div class="card"><h2 class="sec-title">Belum ada pendaftaran</h2><p class="muted">Anda belum terdaftar di kategori mana pun pada event ini.</p><a href="/#kategori" class="btn-white" style="margin-top:12px;">Lihat Kategori &amp; Daftar</a></div>"#;
+        let email_esc = escape_html(&participant.email);
         let html = render_peserta_shell(
             &event,
             &organizer_raw,
             logo_tok.as_deref(),
             &participant.nama,
             "tercatat",
-            &participant.email,
+            &email_esc,
             "",
             tabs_html,
             flash_html,
@@ -711,6 +712,7 @@ pub async fn show(
                                 let sl = s
                                     .tautan_eksternal
                                     .as_deref()
+                                    .filter(|u| crate::actions::submissions::validate_external_url(u))
                                     .map(|u| {
                                         let ue = escape_html(u);
                                         format!(r#"<p style="margin:8px 0 0;"><a href="{ue}" target="_blank" rel="noopener noreferrer" class="link-accent">{ue}</a></p>"#)
@@ -881,6 +883,9 @@ pub async fn submit_karya(
     if event.mode_akses_peserta != "dengan_akun" {
         return Err(laravel::abort(404));
     }
+    let Some(participant) = current_portal_participant(&session, event.id).await? else {
+        return Err(laravel::abort(401));
+    };
     if phase == EventPhase::Archived {
         return Ok(render_peserta_error_html(
             "Event telah selesai dan tidak lagi menerima karya.",
@@ -888,9 +893,6 @@ pub async fn submit_karya(
             StatusCode::CONFLICT,
         ));
     }
-    let Some(participant) = current_portal_participant(&session, event.id).await? else {
-        return Ok(redirect_see_other("/masuk"));
-    };
     let regs = load_participant_registrations(event.id, participant.id).await?;
     let Some(reg) = pick_active_registration(&regs, form.registration_id) else {
         return Err(laravel::abort(404));
@@ -1009,12 +1011,17 @@ pub async fn upload_proof(
         return Err(laravel::abort(404));
     }
     let Some(participant) = current_portal_participant(&session, event.id).await? else {
-        return Ok(redirect_see_other("/masuk"));
+        return Err(laravel::abort(401));
     };
     let regs = load_participant_registrations(event.id, participant.id).await?;
     let Some(reg) = pick_active_registration(&regs, form.registration_id) else {
         return Err(laravel::abort(404));
     };
+    if let Some(req_id) = form.registration_id
+        && req_id != reg.id
+    {
+        return Err(laravel::abort(404));
+    }
     let back_href = format!("/peserta?tab=pembayaran&reg={}", reg.id);
     let Some(tok) = reg.status_token.as_deref() else {
         return Ok(render_peserta_error_html(
@@ -1068,7 +1075,12 @@ pub async fn qris(
     };
     let regs = load_participant_registrations(event.id, participant.id).await?;
     let requested_reg = query_param(&request, "reg").and_then(|v| v.parse::<u64>().ok());
-    let _reg = pick_active_registration(&regs, requested_reg).or_abort(404)?;
+    let reg = pick_active_registration(&regs, requested_reg).or_abort(404)?;
+    if let Some(req_id) = requested_reg
+        && req_id != reg.id
+    {
+        return Err(laravel::abort(404));
+    }
 
     let qris_id = event.qris_media_id.or_abort(404)?;
     let media = MediaFile::first_where(

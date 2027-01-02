@@ -388,7 +388,7 @@ export default function PesertaDetail({
                                         Dikumpulkan: {submission.dikumpulkan_pada_wib}
                                     </p>
                                 ) : null}
-                                {submission.tautan_eksternal ? (
+                                {submission.tautan_eksternal && /^https?:\/\//i.test(submission.tautan_eksternal) ? (
                                     <p className="mt-3 break-all text-[14px]">
                                         <a
                                             href={submission.tautan_eksternal}

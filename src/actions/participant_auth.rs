@@ -223,6 +223,26 @@ pub async fn signup_participant(
     Ok(SignupOutcome::Created(participant))
 }
 
+async fn run_dummy_password_check(password: &str) {
+    static DUMMY_HASH: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    let dummy = match DUMMY_HASH.get() {
+        Some(h) => h.clone(),
+        None => {
+            let h = hash::make("ranavault-dummy-timing-guard")
+                .await
+                .map(|h| h.as_str().to_owned())
+                .unwrap_or_default();
+            if !h.is_empty() {
+                let _ = DUMMY_HASH.set(h.clone());
+            }
+            h
+        }
+    };
+    if !dummy.is_empty() {
+        let _ = hash::check(password, &dummy).await;
+    }
+}
+
 pub async fn login_participant(
     event_id: u64,
     email_raw: &str,
@@ -240,10 +260,12 @@ pub async fn login_participant(
     .await
     .map_err(|e| ParticipantAuthError::Database(e.to_string()))?
     else {
+        run_dummy_password_check(password).await;
         return Err(ParticipantAuthError::InvalidCredentials);
     };
 
     let Some(ref stored_hash) = participant.password_hash else {
+        run_dummy_password_check(password).await;
         return Err(ParticipantAuthError::InvalidCredentials);
     };
 

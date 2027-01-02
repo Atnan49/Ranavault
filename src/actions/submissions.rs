@@ -131,6 +131,9 @@ pub async fn upsert_submission_for_participant(
         .await
         .map_err(|e| SubmissionError::Database(e.to_string()))?
         .ok_or(SubmissionError::NotFound)?;
+    if event.mode_akses_peserta != "dengan_akun" {
+        return Err(SubmissionError::NotFound);
+    }
     let now = laravel::now();
     let now_ts = now.timestamp();
     let phase = compute_event_phase(&event, now_ts);
@@ -246,7 +249,7 @@ pub async fn upsert_submission_for_participant(
                     "Kategori ini tidak membuka pengumpulan karya.".to_owned(),
                 )));
             };
-            if now_ts > tenggat {
+            if laravel::now().timestamp() > tenggat {
                 return Ok(Err(SubmissionError::Conflict(
                     "Tenggat pengumpulan karya telah berakhir dan karya sudah terkunci.".to_owned(),
                 )));
