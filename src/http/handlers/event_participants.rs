@@ -128,8 +128,8 @@ pub async fn index(
     let page = query_value(&request, "page")
         .and_then(|v| v.parse::<i64>().ok())
         .unwrap_or(1)
-        .max(1);
-    let offset = (page - 1) * PAGE_SIZE;
+        .clamp(1, 100_000);
+    let offset = (page - 1).saturating_mul(PAGE_SIZE);
 
     let status_rows = db::query!(
         "SELECT status, COUNT(*) AS cnt FROM registrations WHERE event_id = {eid} GROUP BY status"
@@ -260,6 +260,7 @@ pub async fn index(
                 "id": event.id,
                 "judul": event.judul,
                 "subdomain": event.subdomain,
+                "jenis": event.jenis,
                 "status": event.status,
                 "phase": phase.as_str(),
             }),
@@ -440,6 +441,7 @@ pub async fn show(Params((event_id, reg_id)): Params<(u64, u64)>) -> laravel::Re
                 "id": event.id,
                 "judul": event.judul,
                 "subdomain": event.subdomain,
+                "jenis": event.jenis,
                 "status": event.status,
                 "phase": phase.as_str(),
             }),

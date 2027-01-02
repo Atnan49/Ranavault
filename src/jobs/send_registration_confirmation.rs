@@ -17,7 +17,9 @@ impl SendRegistrationConfirmation {
         let Some(registration) = Registration::find(self.registration_id).await? else {
             return Ok(());
         };
-        let event = Event::find_or_fail(registration.event_id).await?;
+        let Some(event) = Event::find(registration.event_id).await? else {
+            return Ok(());
+        };
         let reply_to = load_event_reply_to(event.id).await?;
         let (from_email, display_from) = resolve_event_mail_from(&event.judul);
         let safe_event_name = sanitize_mail_header_text(&event.judul, 80);
@@ -55,9 +57,18 @@ impl SendRegistrationConfirmation {
                 registration.nama
             )
         } else {
+            let status_label = match registration.status.as_str() {
+                "menunggu_bayar" => "menunggu pembayaran",
+                "menunggu_verifikasi" => "menunggu verifikasi",
+                "lunas" => "lunas",
+                "ditolak" => "ditolak",
+                "kedaluwarsa" => "kedaluwarsa",
+                "dibatalkan" => "dibatalkan",
+                other => other,
+            };
             format!(
-                "Halo {},\n\nPendaftaran Anda untuk {safe_event_name} tercatat dengan status {}.\n{nomor_line}Total transfer tepat: {total_str}\nTenggat pembayaran: {deadline_str}\n{status_line}\nSelesaikan pembayaran sebelum tenggat agar kuota tetap aman.",
-                registration.nama, registration.status
+                "Halo {},\n\nPendaftaran Anda untuk {safe_event_name} tercatat dengan status {status_label}.\n{nomor_line}Total transfer tepat: {total_str}\nTenggat pembayaran: {deadline_str}\n{status_line}\nSelesaikan pembayaran sebelum tenggat agar kuota tetap aman.",
+                registration.nama
             )
         };
 

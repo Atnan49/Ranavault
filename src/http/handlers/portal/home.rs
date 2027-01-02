@@ -219,6 +219,8 @@ pub async fn show(Params(subdomain): Params<String>) -> laravel::Result<Response
             (format_rupiah(cat.harga), "Harga reguler".to_owned())
         } else if let Some(active) = resolve_active_wave(&waves, now_ts) {
             (format_rupiah(active.harga), format!("Aktif: {}", escape_html(&active.nama)))
+        } else if cat.buka_pada.is_some_and(|t| now_ts < t) {
+            ("Segera".to_owned(), "Pendaftaran segera dibuka".to_owned())
         } else {
             ("Ditutup".to_owned(), "Gelombang ditutup".to_owned())
         };
@@ -262,10 +264,12 @@ pub async fn show(Params(subdomain): Params<String>) -> laravel::Result<Response
                 r#"<div class="cat-actions"><a class="cat-link" href="/kategori/{cat_slug}">Detail kategori</a><a class="cat-cta" href="/kategori/{cat_slug}/daftar">Daftar sekarang</a></div>"#
             )
         } else {
-            let disabled_label = if phase == EventPhase::GraceReadOnly || after_close || !has_active_wave {
+            let disabled_label = if phase == EventPhase::GraceReadOnly || after_close {
                 "Pendaftaran ditutup"
             } else if before_open {
                 "Segera dibuka"
+            } else if !has_active_wave {
+                "Pendaftaran ditutup"
             } else {
                 "Kuota penuh"
             };

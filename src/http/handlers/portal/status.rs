@@ -107,7 +107,12 @@ pub async fn show(
     let csrf_esc = escape_html(&laravel::session::csrf_token().unwrap_or_default());
     let is_past_deadline = laravel::now().timestamp() >= reg.kedaluwarsa_pada;
     let is_archived = phase == EventPhase::Archived;
-    let host_label = escape_html(&format!("{}.{portal_base}/status/{tok}", event.subdomain));
+    let nomor_raw = reg
+        .nomor_pendaftaran
+        .as_deref()
+        .map(str::to_owned)
+        .unwrap_or_else(|| format!("#{}", reg.id));
+    let host_label = escape_html(&format!("{}.{portal_base}/status/{nomor_raw}", event.subdomain));
     let total_amount = reg.harga_saat_daftar + reg.kode_unik;
     let total_str = format_rupiah(total_amount);
     let deadline_str = format_wib_timestamp(reg.kedaluwarsa_pada);
@@ -305,7 +310,7 @@ h1 {{ font-family: var(--font-serif); font-size: clamp(34px, 4.5vw, 52px); line-
 .footer {{ border-top: 1px solid var(--line); }}
 .footer-in {{ max-width: 1120px; margin: 0 auto; padding: 18px 20px; display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; font-size: 13px; color: var(--muted); }}
 @media (max-width: 860px) {{
-  .wrap {{ grid-template-columns: 1fr; gap: 24px; padding-top: 24px; }}
+  .wrap {{ grid-template-columns: minmax(0, 1fr); gap: 24px; padding-top: 24px; }}
 }}
 </style>
 </head>

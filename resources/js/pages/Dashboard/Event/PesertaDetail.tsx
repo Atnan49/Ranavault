@@ -100,6 +100,9 @@ export default function PesertaDetail({
 
     const zoomTriggerRef = useRef<HTMLButtonElement | null>(null);
     const zoomCloseRef = useRef<HTMLButtonElement | null>(null);
+    const cancelTriggerRef = useRef<HTMLButtonElement | null>(null);
+    const cancelConfirmBtnRef = useRef<HTMLButtonElement | null>(null);
+    const wasConfirmCancelOpen = useRef(false);
 
     useEffect(() => {
         if (!zoomUrl) return;
@@ -115,12 +118,18 @@ export default function PesertaDetail({
     }, [zoomUrl]);
 
     useEffect(() => {
-        if (!confirmCancel) return;
-        const onKey = (e: KeyboardEvent) => {
-            if (e.key === 'Escape') setConfirmCancel(false);
-        };
-        document.addEventListener('keydown', onKey);
-        return () => document.removeEventListener('keydown', onKey);
+        if (confirmCancel) {
+            wasConfirmCancelOpen.current = true;
+            cancelConfirmBtnRef.current?.focus();
+            const onKey = (e: KeyboardEvent) => {
+                if (e.key === 'Escape') setConfirmCancel(false);
+            };
+            document.addEventListener('keydown', onKey);
+            return () => document.removeEventListener('keydown', onKey);
+        } else if (wasConfirmCancelOpen.current) {
+            wasConfirmCancelOpen.current = false;
+            cancelTriggerRef.current?.focus();
+        }
     }, [confirmCancel]);
 
     const pill = detailStatusPill(registration.status);
@@ -210,7 +219,7 @@ export default function PesertaDetail({
                 </div>
 
                 <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_380px]">
-                    <div className="space-y-5">
+                    <div className="min-w-0 space-y-5">
                         <section className="rounded-[14px] border border-[#1E2024] bg-[#131417] p-5">
                             <h2
                                 className="mb-4 text-[24px] font-normal text-[#FEFFFF]"
@@ -392,7 +401,7 @@ export default function PesertaDetail({
                         </section>
                     </div>
 
-                    <div>
+                    <div className="min-w-0">
                         <section className="rounded-[14px] border border-[#1E2024] bg-[#131417] p-5 lg:sticky lg:top-6">
                             <div className="flex flex-wrap items-baseline justify-between gap-2">
                                 <h2
@@ -551,6 +560,7 @@ export default function PesertaDetail({
                                 <div className="mt-4 border-t border-[#1E2024] pt-4">
                                     {!confirmCancel ? (
                                         <button
+                                            ref={cancelTriggerRef}
                                             type="button"
                                             disabled={busy}
                                             onClick={() => setConfirmCancel(true)}
@@ -565,6 +575,7 @@ export default function PesertaDetail({
                                             </p>
                                             <div className="flex gap-2">
                                                 <button
+                                                    ref={cancelConfirmBtnRef}
                                                     type="button"
                                                     disabled={busy}
                                                     onClick={handleCancel}

@@ -1,5 +1,5 @@
 import { Head, Link, router } from '@inertiajs/react';
-import { type FormEvent, useState } from 'react';
+import { type FormEvent, useEffect, useState } from 'react';
 import FigCraftEventShell from '../../../components/events/FigCraftEventShell';
 import type { EventSummaryRecord } from '../../../layouts/EventLayout';
 import type { ParticipantCounts, ParticipantListItem } from '../../../types';
@@ -61,6 +61,10 @@ export default function Peserta({
     portalScheme,
 }: PesertaPageProps) {
     const [searchText, setSearchText] = useState(filters.q ?? '');
+
+    useEffect(() => {
+        setSearchText(filters.q ?? '');
+    }, [filters.q]);
 
     const applyFilter = (next: { q?: string; status?: string; category_id?: string | number | null; page?: number }) => {
         const params: Record<string, string> = {};
@@ -146,7 +150,7 @@ export default function Peserta({
                                 id="peserta-category"
                                 value={filters.category_id ?? ''}
                                 onChange={(e) => applyFilter({ category_id: e.target.value || null, page: 1 })}
-                                className="min-h-[44px] w-full rounded-full border border-[#262830] bg-[#131417] px-4 text-[15px] text-[#FEFFFF] focus-visible:outline-[#DAC6F9] lg:w-auto"
+                                className="min-h-[44px] w-full rounded-full border border-[#262830] bg-[#131417] px-4 text-[16px] text-[#FEFFFF] focus-visible:outline-[#DAC6F9] lg:w-auto"
                             >
                                 <option value="">Semua cabang</option>
                                 {categories.map((c) => (

@@ -1,6 +1,6 @@
 use app::actions::events::wib_date;
 use app::actions::media::store_event_media;
-use app::models::{Category, Event, EventBranding, FormField, Organization, Registration};
+use app::models::{Category, Event, EventBranding, FormField, Organization, PriceWave, Registration};
 use laravel::model::create;
 use laravel::storage;
 use laravel::testing::prelude::*;
@@ -197,6 +197,15 @@ async fn portal_daftar_renders_3_step_figcraft_form_and_submits_team_with_privat
     assert!(form_html.contains("name=\"_token\""), "daftar form must include CSRF _token");
     assert!(form_html.contains("novalidate"), "wizard form must set novalidate so hidden required fields do not block submit");
     assert!(form_html.contains("nextMemberIdx"), "addMember must use monotonic index counter");
+    assert!(
+        form_html.contains(&format!(r#"for="ans-file-{file_field_id}""#)),
+        "unggah_berkas label must target ans-file-<id>"
+    );
+    assert!(
+        !form_html.contains(&format!(r#"for="ans-{choice_field_id}""#)),
+        "pilihan_tunggal must not emit broken label for=ans-<id>"
+    );
+    assert!(form_html.contains("<legend"), "pilihan_tunggal must use fieldset legend");
     assert!(!form_html.contains(&format!("answers[{sys_field_id}]")));
 
     let choice_name = format!("answers[{choice_field_id}]");
@@ -447,6 +456,94 @@ async fn portal_status_hides_upload_after_expiry_and_returns_safe_html_error_on_
     assert!(err_res.header("cache-control").unwrap_or("").contains("no-store"));
     assert_eq!(err_res.header("referrer-policy"), Some("no-referrer"));
     assert!(err_res.text().contains(&format!("/status/{tok_exp}")));
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn portal_status_hides_raw_token_in_topbar_and_upcoming_category_shows_segera_dibuka(
+    app: Application,
+) -> laravel::Result<()> {
+    let raw_tok = "tok_secret_topbar_check_1234567890123456789".to_owned();
+    let tok_clone = raw_tok.clone();
+    app.scope(async || {
+        let org = create!(Organization {
+            nama: "Org Minor SSR",
+            slug: "org-minor-ssr-4a",
+        })
+        .await?;
+        let now = laravel::now().timestamp();
+        let ev = create!(Event {
+            organization_id: org.id,
+            subdomain: "minor4a",
+            judul: "Minor SSR Fest",
+            status: "terbit",
+            tanggal_mulai: Some(wib_date(now - 24.hours())),
+            tanggal_selesai: Some(wib_date(now + (10 * 24).hours())),
+            original_end_date: Some(wib_date(now + (10 * 24).hours())),
+        })
+        .await?;
+        let cat = create!(Category {
+            event_id: ev.id,
+            nama: "Gelombang Depan",
+            slug: Some("gelombang-depan".to_owned()),
+            jenis: "individu",
+            harga: 50_000,
+            kuota: 10,
+            buka_pada: Some((laravel::now() + (2 * 24).hours()).timestamp()),
+        })
+        .await?;
+        create!(PriceWave {
+            category_id: cat.id,
+            nama: "Early Bird",
+            harga: 40_000,
+            mulai_pada: (laravel::now() + (2 * 24).hours()).timestamp(),
+            berakhir_pada: (laravel::now() + (5 * 24).hours()).timestamp(),
+        })
+        .await?;
+        create!(Registration {
+            event_id: ev.id,
+            category_id: cat.id,
+            idempotency_key: "minor-ssr-1",
+            nomor_pendaftaran: Some("MN-2027-001".to_owned()),
+            status_token: Some(tok_clone),
+            nama: "Sinta",
+            email: "sinta@kampus.ac.id",
+            status: "menunggu_bayar",
+            harga_saat_daftar: 50_000,
+            kode_unik: 12,
+            persetujuan_data: true,
+            kedaluwarsa_pada: laravel::now() + 24.hours(),
+        })
+        .await?;
+        Ok::<_, laravel::Error>(())
+    })
+    .await?;
+
+    let home_html = app.get("/").header("host", "minor4a.ranavault.test").await.text();
+    assert!(home_html.contains("Segera dibuka"), "home must show Segera dibuka for upcoming category");
+    assert!(!home_html.contains("Pendaftaran ditutup"), "upcoming category must not say Pendaftaran ditutup");
+
+    let cat_html = app
+        .get("/kategori/gelombang-depan")
+        .header("host", "minor4a.ranavault.test")
+        .await
+        .text();
+    assert!(cat_html.contains("Segera dibuka"), "category detail must show Segera dibuka");
+    assert!(!cat_html.contains("Pendaftaran ditutup"));
+
+    let st_html = app
+        .get(&format!("/status/{raw_tok}"))
+        .header("host", "minor4a.ranavault.test")
+        .await
+        .text();
+    let host_span = st_html
+        .split(r#"class="brand-host">"#)
+        .nth(1)
+        .and_then(|s| s.split("</span>").next())
+        .unwrap_or("");
+    assert!(!host_span.contains(&raw_tok), "brand-host must not expose raw status token");
+    assert!(host_span.contains("MN-2027-001"), "brand-host should show registration number");
 
     Ok(())
 }

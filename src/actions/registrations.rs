@@ -538,17 +538,27 @@ pub async fn reserve_seat_full(
                             .collect()
                     })
                     .unwrap_or_default();
-                let selected: Vec<String> = input
-                    .answers_multi
-                    .get(&field.id)
-                    .map(|vals| {
-                        vals.iter()
-                            .map(|s| s.trim().to_owned())
-                            .filter(|s| !s.is_empty() && (allowed.is_empty() || allowed.contains(s)))
-                            .collect()
-                    })
-                    .unwrap_or_default();
-                if field.wajib && selected.is_empty() {
+                let mut seen = BTreeSet::new();
+                let mut selected = Vec::new();
+                let mut has_invalid = false;
+                if let Some(vals) = input.answers_multi.get(&field.id) {
+                    for raw_val in vals {
+                        let trimmed = raw_val.trim();
+                        if trimmed.is_empty() {
+                            continue;
+                        }
+                        if !allowed.is_empty() && !allowed.contains(trimmed) {
+                            has_invalid = true;
+                            continue;
+                        }
+                        if seen.insert(trimmed.to_owned()) {
+                            selected.push(trimmed.to_owned());
+                        }
+                    }
+                }
+                if has_invalid {
+                    errors.insert(key, format!("Pilihan untuk {} tidak valid.", field.label));
+                } else if field.wajib && selected.is_empty() {
                     errors.insert(key, format!("{} wajib dipilih minimal satu.", field.label));
                 } else if !selected.is_empty() {
                     let json_str =
@@ -611,8 +621,12 @@ pub async fn reserve_seat_full(
                     continue;
                 }
                 match other {
-                    "angka" if raw.parse::<f64>().is_err() => {
-                        errors.insert(key, format!("{} harus berupa angka.", field.label));
+                    "angka" if !raw.parse::<f64>().is_ok_and(f64::is_finite) => {
+                        errors.insert(key, format!("{} harus berupa angka yang valid.", field.label));
+                        continue;
+                    }
+                    "tanggal" if raw.parse::<laravel::time::civil::Date>().is_err() => {
+                        errors.insert(key, format!("{} harus berupa tanggal yang valid (YYYY-MM-DD).", field.label));
                         continue;
                     }
                     "whatsapp" if !is_valid_whatsapp(&raw) => {
@@ -815,31 +829,56 @@ pub async fn reserve_seat_full(
         };
         let status_token = generate_status_token();
 
-        let mut nomor_pendaftaran = generate_registration_number(&subdomain, year);
-        for _ in 0..5 {
-            let clash = db::query!(
+        let mut reg_id_opt: Option<i64> = None;
+        let mut nomor_pendaftaran = String::new();
+        for attempt in 0..5 {
+            nomor_pendaftaran = generate_registration_number(&subdomain, year);
+            db::query!(tx, "SAVEPOINT reg_nomor_sp")
+                .statement()
+                .await?;
+            let ins_res = db::query!(
                 tx,
-                "SELECT 1 FROM registrations WHERE event_id = {eid} AND nomor_pendaftaran = {nomor_pendaftaran} LIMIT 1"
+                "INSERT INTO registrations (event_id, category_id, participant_id, idempotency_key, nomor_pendaftaran, status_token, nama, email, whatsapp, asal_instansi, status, harga_saat_daftar, kode_unik, persetujuan_data, di_bawah_umur, persetujuan_wali, nama_wali, kedaluwarsa_pada, created_at, updated_at) VALUES ({eid}, {cid}, {participant_id}, {idempotency_key}, {nomor_pendaftaran}, {status_token}, {nama}, {email}, {whatsapp}, {asal_instansi}, {status_val}, {harga_live}, {kode_unik}, {persetujuan_data}, {di_bawah_umur}, {persetujuan_wali}, {nama_wali}, {kedaluwarsa_pada}, {now}, {now}) ON CONFLICT (event_id, idempotency_key) DO NOTHING RETURNING id"
             )
             .select_one()
-            .await?;
-            if clash.is_none() {
-                break;
+            .await;
+
+            match ins_res {
+                Ok(Some(inserted_row)) => {
+                    db::query!(tx, "RELEASE SAVEPOINT reg_nomor_sp")
+                        .statement()
+                        .await?;
+                    reg_id_opt = Some(inserted_row.try_get("id")?);
+                    break;
+                }
+                Ok(None) => {
+                    db::query!(tx, "RELEASE SAVEPOINT reg_nomor_sp")
+                        .statement()
+                        .await?;
+                    return Err(laravel::Error::msg(DUPLICATE_ROLLBACK_MARKER));
+                }
+                Err(err)
+                    if err.to_string().contains("registrations_event_nomor_uidx")
+                        && attempt < 4 =>
+                {
+                    db::query!(tx, "ROLLBACK TO SAVEPOINT reg_nomor_sp")
+                        .statement()
+                        .await?;
+                    db::query!(tx, "RELEASE SAVEPOINT reg_nomor_sp")
+                        .statement()
+                        .await?;
+                    continue;
+                }
+                Err(err) => {
+                    let _ = db::query!(tx, "ROLLBACK TO SAVEPOINT reg_nomor_sp")
+                        .statement()
+                        .await;
+                    return Err(err);
+                }
             }
-            nomor_pendaftaran = generate_registration_number(&subdomain, year);
         }
-
-        let inserted = db::query!(
-            tx,
-            "INSERT INTO registrations (event_id, category_id, participant_id, idempotency_key, nomor_pendaftaran, status_token, nama, email, whatsapp, asal_instansi, status, harga_saat_daftar, kode_unik, persetujuan_data, di_bawah_umur, persetujuan_wali, nama_wali, kedaluwarsa_pada, created_at, updated_at) VALUES ({eid}, {cid}, {participant_id}, {idempotency_key}, {nomor_pendaftaran}, {status_token}, {nama}, {email}, {whatsapp}, {asal_instansi}, {status_val}, {harga_live}, {kode_unik}, {persetujuan_data}, {di_bawah_umur}, {persetujuan_wali}, {nama_wali}, {kedaluwarsa_pada}, {now}, {now}) ON CONFLICT (event_id, idempotency_key) DO NOTHING RETURNING id"
-        )
-        .select_one()
-        .await?;
-
-        let Some(inserted_row) = inserted else {
-            return Err(laravel::Error::msg(DUPLICATE_ROLLBACK_MARKER));
-        };
-        let reg_id: i64 = inserted_row.try_get("id")?;
+        let reg_id = reg_id_opt
+            .ok_or_else(|| laravel::Error::msg("failed to generate unique nomor_pendaftaran"))?;
 
         if cat_jenis == "tim" {
             let t_name = nama_tim.as_deref().unwrap_or(&nama);
@@ -923,11 +962,18 @@ pub async fn reserve_seat_full(
             let registration = Registration::find_or_fail(reg_id)
                 .await
                 .map_err(|e| FullRegisterError::Database(e.to_string()))?;
-            let _ = crate::jobs::SendRegistrationConfirmation {
+            if let Err(err) = (crate::jobs::SendRegistrationConfirmation {
                 registration_id: registration.id,
-            }
+            })
             .dispatch()
-            .await;
+            .await
+            {
+                tracing::warn!(
+                    registration_id = registration.id,
+                    error = %err,
+                    "failed to dispatch registration confirmation email"
+                );
+            }
             Ok(ReserveResult {
                 registration,
                 created: true,

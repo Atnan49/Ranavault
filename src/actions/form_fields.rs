@@ -112,15 +112,23 @@ fn validate_field_input(input: &FormFieldInput) -> Result<(String, String, Strin
     Ok((label, jenis, opsi_str))
 }
 
-async fn ensure_file_upload_cap(
+async fn ensure_file_upload_cap_tx(
+    tx: &mut db::Transaction<'_>,
     event_id: u64,
     exclude_field_id: Option<u64>,
 ) -> Result<(), FormFieldError> {
     let eid = event_id as i64;
+    // Serialize concurrent unggah_berkas creates/updates against the parent event row.
+    db::query!(tx, "SELECT id FROM events WHERE id = {eid} FOR UPDATE")
+        .select_one()
+        .await
+        .map_err(|e| FormFieldError::Database(e.to_string()))?;
+
     let row = match exclude_field_id {
         Some(fid) => {
             let excl = fid as i64;
             db::query!(
+                tx,
                 "SELECT COUNT(*) AS cnt FROM form_fields WHERE event_id = {eid} AND jenis = 'unggah_berkas' AND diarsipkan_pada IS NULL AND id <> {excl}"
             )
             .select_one()
@@ -128,6 +136,7 @@ async fn ensure_file_upload_cap(
         }
         None => {
             db::query!(
+                tx,
                 "SELECT COUNT(*) AS cnt FROM form_fields WHERE event_id = {eid} AND jenis = 'unggah_berkas' AND diarsipkan_pada IS NULL"
             )
             .select_one()
@@ -156,34 +165,45 @@ pub async fn create_form_field(
     let event = load_org_event(org_id, event_id).await.map_err(map_event_err)?;
     ensure_editable(&event).map_err(map_event_err)?;
     let (label, jenis, opsi_str) = validate_field_input(&input)?;
-    if jenis == "unggah_berkas" {
-        ensure_file_upload_cap(event_id, None).await?;
-    }
 
     let eid = event_id as i64;
-    let max_row = db::query!(
-        "SELECT COALESCE(MAX(urutan), -1) AS max_u FROM form_fields WHERE event_id = {eid}"
-    )
-    .select_one()
-    .await
-    .map_err(|e| FormFieldError::Database(e.to_string()))?;
-    let next_urutan = max_row
-        .and_then(|r| r.try_get::<i32>("max_u").ok())
-        .unwrap_or(-1)
-        + 1;
     let wajib = input.wajib;
     let now = laravel::now();
 
-    let row = db::query!(
-        "INSERT INTO form_fields (event_id, label, jenis, wajib, opsi_json, urutan, is_system, created_at, updated_at) VALUES ({eid}, {label}, {jenis}, {wajib}, {opsi_str}::jsonb, {next_urutan}, FALSE, {now}, {now}) RETURNING id"
-    )
-    .select_one()
-    .await
-    .map_err(|e| FormFieldError::Database(e.to_string()))?
-    .ok_or_else(|| FormFieldError::Database("form field insert returned no id".to_owned()))?;
-    let fid: i64 = row
-        .try_get("id")
-        .map_err(|e| FormFieldError::Database(e.to_string()))?;
+    let fid_res: laravel::Result<Result<i64, FormFieldError>> = db::transaction(async |tx| {
+        if jenis == "unggah_berkas" {
+            if let Err(err) = ensure_file_upload_cap_tx(tx, event_id, None).await {
+                return Ok(Err(err));
+            }
+        }
+        let max_row = db::query!(
+            tx,
+            "SELECT COALESCE(MAX(urutan), -1) AS max_u FROM form_fields WHERE event_id = {eid}"
+        )
+        .select_one()
+        .await?;
+        let next_urutan = max_row
+            .and_then(|r| r.try_get::<i32>("max_u").ok())
+            .unwrap_or(-1)
+            + 1;
+
+        let row = db::query!(
+            tx,
+            "INSERT INTO form_fields (event_id, label, jenis, wajib, opsi_json, urutan, is_system, created_at, updated_at) VALUES ({eid}, {label}, {jenis}, {wajib}, {opsi_str}::jsonb, {next_urutan}, FALSE, {now}, {now}) RETURNING id"
+        )
+        .select_one()
+        .await?
+        .ok_or_else(|| laravel::Error::msg("form field insert returned no id"))?;
+        let fid: i64 = row.try_get("id")?;
+        Ok(Ok(fid))
+    })
+    .await;
+
+    let fid = match fid_res {
+        Ok(Ok(id)) => id,
+        Ok(Err(err)) => return Err(err),
+        Err(err) => return Err(FormFieldError::Database(err.to_string())),
+    };
 
     FormField::find(fid as u64)
         .await
@@ -215,20 +235,33 @@ pub async fn update_form_field(
     }
 
     let (label, jenis, opsi_str) = validate_field_input(&input)?;
-    if jenis == "unggah_berkas" && existing.diarsipkan_pada.is_none() {
-        ensure_file_upload_cap(event_id, Some(field_id)).await?;
-    }
     let fid = field_id as i64;
     let eid = event_id as i64;
     let wajib = input.wajib;
     let now = laravel::now();
+    let check_cap = jenis == "unggah_berkas" && existing.diarsipkan_pada.is_none();
 
-    db::query!(
-        "UPDATE form_fields SET label = {label}, jenis = {jenis}, wajib = {wajib}, opsi_json = {opsi_str}::jsonb, updated_at = {now} WHERE id = {fid} AND event_id = {eid}"
-    )
-    .update()
-    .await
-    .map_err(|e| FormFieldError::Database(e.to_string()))?;
+    let upd_res: laravel::Result<Result<(), FormFieldError>> = db::transaction(async |tx| {
+        if check_cap {
+            if let Err(err) = ensure_file_upload_cap_tx(tx, event_id, Some(field_id)).await {
+                return Ok(Err(err));
+            }
+        }
+        db::query!(
+            tx,
+            "UPDATE form_fields SET label = {label}, jenis = {jenis}, wajib = {wajib}, opsi_json = {opsi_str}::jsonb, updated_at = {now} WHERE id = {fid} AND event_id = {eid}"
+        )
+        .update()
+        .await?;
+        Ok(Ok(()))
+    })
+    .await;
+
+    match upd_res {
+        Ok(Ok(())) => {}
+        Ok(Err(err)) => return Err(err),
+        Err(err) => return Err(FormFieldError::Database(err.to_string())),
+    }
 
     FormField::find(field_id)
         .await

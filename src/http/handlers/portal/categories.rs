@@ -98,10 +98,12 @@ pub async fn show(Params((subdomain, slug)): Params<(String, String)>) -> larave
         && !before_open
         && remaining > 0
         && !cat_slug_esc.is_empty();
-    let notice = if phase == EventPhase::GraceReadOnly || after_close || no_active_wave {
+    let notice = if phase == EventPhase::GraceReadOnly || after_close {
         r#"<div class="notice" role="status">Pendaftaran ditutup.</div>"#.to_owned()
     } else if before_open {
         r#"<div class="notice" role="status">Pendaftaran segera dibuka.</div>"#.to_owned()
+    } else if no_active_wave {
+        r#"<div class="notice" role="status">Pendaftaran ditutup.</div>"#.to_owned()
     } else if remaining == 0 {
         r#"<div class="notice" role="status">Kuota penuh.</div>"#.to_owned()
     } else if can_register {

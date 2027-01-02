@@ -335,6 +335,34 @@ async fn cross_org_isolation_and_image_inline_headers_and_search_filter(
     search_res.assert_ok();
     assert!(search_res.text().contains("Tim Garuda Cyber"));
 
+    // Huge page query param must clamp safely without overflow / 500.
+    let huge_page = app
+        .get(&format!("/dashboard/event/{ev_a_id}/peserta?page=999999999999999999"))
+        .acting_as(&owner_a)
+        .header("host", "ranavault.test")
+        .await;
+    huge_page.assert_ok();
+    let idx_body = huge_page.text();
+    assert!(
+        idx_body.contains(r#""jenis":"#) || idx_body.contains("&quot;jenis&quot;:"),
+        "index event prop must include jenis; got snippet: {}",
+        &idx_body[..idx_body.len().min(1200)]
+    );
+
+    // Detail event prop must also include jenis.
+    let detail_res = app
+        .get(&format!("/dashboard/event/{ev_a_id}/peserta/{reg_id}"))
+        .acting_as(&owner_a)
+        .header("host", "ranavault.test")
+        .await;
+    detail_res.assert_ok();
+    let det_body = detail_res.text();
+    assert!(
+        det_body.contains(r#""jenis":"#) || det_body.contains("&quot;jenis&quot;:"),
+        "show event prop must include jenis; got snippet: {}",
+        &det_body[..det_body.len().min(1200)]
+    );
+
     app.scope(async || {
         let _ = storage::delete(&proof_img_path).await;
         Ok::<_, laravel::Error>(())

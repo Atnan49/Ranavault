@@ -228,7 +228,7 @@ fn render_daftar_page(
                         }
                     }
                 }
-                format!(r#"<fieldset class="choice-group"><legend class="sr-only">{label}</legend>{opts}</fieldset>"#)
+                format!(r#"<fieldset class="choice-group"><legend class="field-legend">{label}{req_mark}</legend>{opts}</fieldset>"#)
             }
             "pilihan_ganda" => {
                 let picked = values.answers_multi.get(&fid);
@@ -248,7 +248,7 @@ fn render_daftar_page(
                         }
                     }
                 }
-                format!(r#"<fieldset class="choice-group"><legend class="sr-only">{label}</legend>{opts}</fieldset>"#)
+                format!(r#"<fieldset class="choice-group"><legend class="field-legend">{label}{req_mark}</legend>{opts}</fieldset>"#)
             }
             "unggah_berkas" => format!(
                 r#"<div class="upload-card"><input id="ans-file-{fid}" name="answer_files[{fid}]" type="file" accept=".pdf,.png,.jpg,.jpeg,.webp,application/pdf,image/png,image/jpeg,image/webp" {req_attr} class="file-input" onchange="updateFileHint(this)"><p class="upload-meta">PDF, PNG, JPG, atau WebP, maks. 5 MB. Disimpan privat dan hanya dapat dibuka panitia event ini.</p></div>"#
@@ -258,9 +258,18 @@ fn render_daftar_page(
             ),
         };
 
-        fields_html.push_str(&format!(
-            r#"<div class="field"><label for="ans-{fid}">{label}{req_mark}</label>{control}{err_html}</div>"#
-        ));
+        let wrapper = match f.jenis.as_str() {
+            "pilihan_tunggal" | "pilihan_ganda" => {
+                format!(r#"<div class="field">{control}{err_html}</div>"#)
+            }
+            "unggah_berkas" => format!(
+                r#"<div class="field"><label for="ans-file-{fid}">{label}{req_mark}</label>{control}{err_html}</div>"#
+            ),
+            _ => format!(
+                r#"<div class="field"><label for="ans-{fid}">{label}{req_mark}</label>{control}{err_html}</div>"#
+            ),
+        };
+        fields_html.push_str(&wrapper);
     }
 
     if fields_html.is_empty() {
@@ -330,8 +339,22 @@ fn render_daftar_page(
 
     let fee_row_label = if is_team { "Biaya per tim" } else { "Biaya pendaftaran" };
     let leader_heading_text = if is_team { "Data tim" } else { "Data peserta" };
+    let has_file_fields = fields.iter().any(|f| f.jenis == "unggah_berkas");
+    let extra_confirm_rows = format!(
+        "{}{}",
+        if is_team {
+            r#"<div class="summary-row"><span>Anggota tim</span><strong id="cf-members">-</strong></div>"#
+        } else {
+            ""
+        },
+        if has_file_fields {
+            r#"<div class="summary-row"><span>Berkas terlampir</span><strong id="cf-files">-</strong></div>"#
+        } else {
+            ""
+        },
+    );
     let q_count_hint = format!(
-        r#"<div class="summary-row"><span>{fee_row_label}</span><strong>{price_str}</strong></div>"#
+        r#"{extra_confirm_rows}<div class="summary-row"><span>{fee_row_label}</span><strong>{price_str}</strong></div>"#
     );
 
     format!(
@@ -379,7 +402,7 @@ h3 {{ font-size: 16px; font-weight: 600; margin: 0; color: var(--ink); }}
 .lead {{ color: var(--muted); font-size: 15px; margin: 0 0 18px; }}
 .hint {{ color: var(--muted); font-size: 13px; margin: 8px 0 0; }}
 .field {{ margin-bottom: 16px; min-width: 0; }}
-.field label {{ display: block; font-size: 13px; color: var(--muted); margin-bottom: 6px; font-weight: 500; }}
+.field label, .field-legend {{ display: block; font-size: 13px; color: var(--muted); margin-bottom: 6px; font-weight: 500; padding: 0; }}
 .input {{ width: 100%; min-height: 46px; border-radius: 8px; border: 1px solid var(--line-soft); background: var(--surface); color: var(--ink); font-family: inherit; font-size: 16px; padding: 10px 14px; }}
 .input:hover {{ border-color: #3E414C; }}
 .textarea {{ min-height: 96px; resize: vertical; }}
@@ -419,9 +442,9 @@ h3 {{ font-size: 16px; font-weight: 600; margin: 0; color: var(--ink); }}
 .js-steps .step-panel {{ display: none; }}
 .js-steps .step-panel.active {{ display: block; }}
 @media (max-width: 860px) {{
-  .wrap {{ grid-template-columns: 1fr; gap: 24px; padding-top: 22px; }}
+  .wrap {{ grid-template-columns: minmax(0, 1fr); gap: 24px; padding-top: 22px; }}
   .summary-card {{ position: static; }}
-  .grid-2 {{ grid-template-columns: 1fr; }}
+  .grid-2 {{ grid-template-columns: minmax(0, 1fr); }}
 }}
 </style>
 </head>
@@ -562,6 +585,20 @@ h3 {{ font-size: 16px; font-weight: 600; margin: 0; color: var(--ink); }}
       if (nEl) document.getElementById('cf-nama').textContent = nEl.value || '-';
       if (eEl) document.getElementById('cf-email').textContent = eEl.value || '-';
       if (iEl) document.getElementById('cf-inst').textContent = iEl.value || '-';
+      var mEl = document.getElementById('cf-members');
+      if (mEl) {{
+        var ml = document.getElementById('members-list');
+        var extra = ml ? ml.querySelectorAll('.member-block').length : 0;
+        mEl.textContent = (1 + extra) + ' orang';
+      }}
+      var fEl = document.getElementById('cf-files');
+      if (fEl) {{
+        var picked = [];
+        document.querySelectorAll('.file-input').forEach(function(inp) {{
+          if (inp.files && inp.files[0]) picked.push(inp.files[0].name);
+        }});
+        fEl.textContent = picked.length > 0 ? picked.join(', ') : 'Belum dipilih';
+      }}
     }}
     window.scrollTo({{ top: 0, behavior: 'smooth' }});
   }};
@@ -733,10 +770,15 @@ pub async fn store(
         }
     }
 
+    let active_file_ids: std::collections::BTreeSet<u64> = fields
+        .iter()
+        .filter(|f| f.jenis == "unggah_berkas")
+        .map(|f| f.id)
+        .collect();
     let mut answers_files: BTreeMap<u64, AnswerFileUpload> = BTreeMap::new();
     for (k, up) in &form.answer_files {
         let Ok(fid) = k.parse::<u64>() else { continue };
-        if up.size() == 0 {
+        if !active_file_ids.contains(&fid) || up.size() == 0 {
             continue;
         }
         let bytes = up
@@ -817,6 +859,11 @@ pub async fn store(
                 .with_header(header::LOCATION, format!("/status/{tok}")))
         }
         Err(FullRegisterError::Validation(errs)) => {
+            let gen_msg = if fields.iter().any(|f| f.jenis == "unggah_berkas") {
+                "Periksa kembali kolom yang ditandai merah di bawah. Jika ada berkas persyaratan, silakan pilih ulang berkasnya sebelum mengirim lagi."
+            } else {
+                "Periksa kembali kolom yang ditandai merah di bawah."
+            };
             let html = render_daftar_page(
                 &event,
                 &organizer_raw,
@@ -826,7 +873,7 @@ pub async fn store(
                 &fields,
                 &values,
                 &errs,
-                Some("Periksa kembali kolom yang ditandai merah di bawah."),
+                Some(gen_msg),
             );
             Ok(Response::new(html)
                 .with_status(StatusCode::UNPROCESSABLE_ENTITY)

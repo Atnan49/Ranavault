@@ -849,3 +849,111 @@ async fn lifecycle_selesai_allows_pending_verification_while_diblokir_blocks_all
     })
     .await
 }
+
+#[laravel::test]
+async fn reserve_seat_full_rejects_nan_inf_invalid_date_unknown_multi_and_deduplicates_multi(
+    app: Application,
+) -> laravel::Result<()> {
+    app.scope(async || {
+        let org = create!(Organization {
+            nama: "Org Val Minor",
+            slug: "org-val-minor-4a",
+        })
+        .await?;
+        let now = laravel::now().timestamp();
+        let ev = create!(Event {
+            organization_id: org.id,
+            subdomain: "valmin4a",
+            judul: "Val Minor Fest",
+            status: "terbit",
+            tanggal_mulai: Some(wib_date(now - 24.hours())),
+            tanggal_selesai: Some(wib_date(now + (5 * 24).hours())),
+            original_end_date: Some(wib_date(now + (5 * 24).hours())),
+        })
+        .await?;
+        let cat = create!(Category {
+            event_id: ev.id,
+            nama: "Umum",
+            slug: Some("umum".to_owned()),
+            jenis: "individu",
+            harga: 0,
+            kuota: 10,
+        })
+        .await?;
+        let f_num = create!(FormField {
+            event_id: ev.id,
+            label: "Usia",
+            jenis: "angka",
+            wajib: false,
+        })
+        .await?;
+        let f_date = create!(FormField {
+            event_id: ev.id,
+            label: "Tanggal lahir",
+            jenis: "tanggal",
+            wajib: false,
+        })
+        .await?;
+        let f_multi = create!(FormField {
+            event_id: ev.id,
+            label: "Minat",
+            jenis: "pilihan_ganda",
+            wajib: false,
+            opsi_json: json!(["AI", "Web", "Data"]),
+        })
+        .await?;
+
+        // NaN and inf rejected for angka.
+        for bad_num in ["NaN", "inf"] {
+            let mut inp = base_individual_input(ev.id, cat.id, &format!("minor-num-{bad_num}"));
+            inp.answers_text.insert(f_num.id, bad_num.to_owned());
+            let err = reserve_seat_full(inp).await;
+            assert!(
+                matches!(err, Err(FullRegisterError::Validation(ref m)) if m.contains_key(&format!("answers.{}", f_num.id))),
+                "expected validation error for angka={bad_num}, got {err:?}"
+            );
+        }
+
+        // Invalid calendar dates rejected for tanggal.
+        for bad_date in ["2027-02-30", "not-a-date"] {
+            let mut inp = base_individual_input(ev.id, cat.id, &format!("minor-date-{bad_date}"));
+            inp.answers_text.insert(f_date.id, bad_date.to_owned());
+            let err = reserve_seat_full(inp).await;
+            assert!(
+                matches!(err, Err(FullRegisterError::Validation(ref m)) if m.contains_key(&format!("answers.{}", f_date.id))),
+                "expected validation error for tanggal={bad_date}, got {err:?}"
+            );
+        }
+
+        // Unknown pilihan_ganda option rejected.
+        let mut bad_multi = base_individual_input(ev.id, cat.id, "minor-multi-bad");
+        bad_multi
+            .answers_multi
+            .insert(f_multi.id, vec!["InvalidOpt".to_owned()]);
+        let err = reserve_seat_full(bad_multi).await;
+        assert!(
+            matches!(err, Err(FullRegisterError::Validation(ref m)) if m.contains_key(&format!("answers.{}", f_multi.id))),
+            "expected validation error for unknown pilihan_ganda option, got {err:?}"
+        );
+
+        // Valid date + duplicate pilihan_ganda options succeed and deduplicate preserving order.
+        let mut ok = base_individual_input(ev.id, cat.id, "minor-ok");
+        ok.answers_text.insert(f_date.id, "2027-05-15".to_owned());
+        ok.answers_text.insert(f_num.id, "21".to_owned());
+        ok.answers_multi
+            .insert(f_multi.id, vec!["AI".to_owned(), "AI".to_owned(), "Web".to_owned()]);
+        let saved = reserve_seat_full(ok)
+            .await
+            .map_err(|e| laravel::Error::msg(format!("{e:?}")))?;
+        let ans = RegistrationAnswer::first_where(
+            RegistrationAnswer::registration_id.eq(saved.registration.id)
+                & RegistrationAnswer::form_field_id.eq(f_multi.id),
+        )
+        .await?
+        .expect("multi answer stored");
+        assert_eq!(ans.nilai_json, Some(json!(["AI", "Web"])));
+
+        Ok(())
+    })
+    .await
+}

@@ -253,12 +253,20 @@ pub async fn approve_registration(
     };
 
     if let Some(pid) = payment_id {
-        let _ = crate::jobs::SendPaymentDecisionEmail {
+        if let Err(err) = (crate::jobs::SendPaymentDecisionEmail {
             payment_id: pid,
             approved: true,
-        }
+        })
         .dispatch()
-        .await;
+        .await
+        {
+            tracing::warn!(
+                registration_id,
+                payment_id = pid,
+                error = %err,
+                "failed to dispatch payment approval email"
+            );
+        }
     }
 
     Registration::find(registration_id)
@@ -373,12 +381,20 @@ pub async fn reject_registration(
     };
 
     if let Some(pid) = payment_id {
-        let _ = crate::jobs::SendPaymentDecisionEmail {
+        if let Err(err) = (crate::jobs::SendPaymentDecisionEmail {
             payment_id: pid,
             approved: false,
-        }
+        })
         .dispatch()
-        .await;
+        .await
+        {
+            tracing::warn!(
+                registration_id,
+                payment_id = pid,
+                error = %err,
+                "failed to dispatch payment rejection email"
+            );
+        }
     }
 
     Registration::find(registration_id)
