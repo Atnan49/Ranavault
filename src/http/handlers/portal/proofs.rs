@@ -8,23 +8,8 @@ use serde_json::json;
 
 use super::resolve_portal_event;
 use crate::actions::events::EventPhase;
+use crate::actions::payments::{MAX_PROOF_BYTES, sniff_allowed_mime};
 use crate::models::{Payment, Registration};
-
-const MAX_PROOF_BYTES: usize = 5 * 1024 * 1024;
-
-fn sniff_allowed_mime(bytes: &[u8]) -> Option<(&'static str, &'static str)> {
-    if bytes.starts_with(b"%PDF-") {
-        Some(("application/pdf", "pdf"))
-    } else if bytes.starts_with(&[0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A]) {
-        Some(("image/png", "png"))
-    } else if bytes.starts_with(&[0xFF, 0xD8, 0xFF]) {
-        Some(("image/jpeg", "jpg"))
-    } else if bytes.len() >= 12 && &bytes[0..4] == b"RIFF" && &bytes[8..12] == b"WEBP" {
-        Some(("image/webp", "webp"))
-    } else {
-        None
-    }
-}
 
 pub async fn store(
     Params((subdomain, registration_id)): Params<(String, u64)>,
@@ -81,11 +66,12 @@ pub async fn store(
 
     let event_id = event.id;
     let reg_id = registration.id;
+    let jumlah = registration.harga_saat_daftar + registration.kode_unik;
     let tx_result: laravel::Result<Option<u64>> = db::transaction(async |tx| {
         // Conditional update serializes strictly with release_expired_registrations under READ COMMITTED...
         let updated = db::query!(
             tx,
-            "UPDATE registrations SET bukti_diunggah_pada = {now}, updated_at = {now} WHERE id = {reg_id} AND event_id = {event_id} AND status = 'menunggu_bayar' AND kuota_dilepas_pada IS NULL RETURNING id"
+            "UPDATE registrations SET status = 'menunggu_verifikasi', bukti_diunggah_pada = {now}, updated_at = {now} WHERE id = {reg_id} AND event_id = {event_id} AND status = 'menunggu_bayar' AND kuota_dilepas_pada IS NULL AND kedaluwarsa_pada > {now} RETURNING id"
         )
         .select_one()
         .await?;
@@ -96,7 +82,7 @@ pub async fn store(
 
         let inserted = db::query!(
             tx,
-            "INSERT INTO payments (registration_id, berkas_bukti, mime_type, status, created_at, updated_at) VALUES ({reg_id}, {storage_path}, {mime_type}, 'menunggu_verifikasi', {now}, {now}) RETURNING id"
+            "INSERT INTO payments (registration_id, berkas_bukti, mime_type, metode, jumlah, status, created_at, updated_at) VALUES ({reg_id}, {storage_path}, {mime_type}, 'transfer_bank', {jumlah}, 'menunggu_verifikasi', {now}, {now}) RETURNING id"
         )
         .select_one()
         .await?;

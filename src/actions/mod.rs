@@ -10,5 +10,6 @@ pub mod form_fields;
 pub mod invitations;
 pub mod media;
 pub mod organizations;
+pub mod payments;
 pub mod registrations;
 pub mod subdomains;
