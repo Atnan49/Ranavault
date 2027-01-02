@@ -14,3 +14,4 @@ pub mod participant_auth;
 pub mod payments;
 pub mod registrations;
 pub mod subdomains;
+pub mod submissions;

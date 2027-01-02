@@ -28,6 +28,7 @@ pub struct CreateCategoryInput {
     pub tutup_pada: Option<Timestamp>,
     pub tenggat_karya: Option<Timestamp>,
     pub bobot_penilaian: Option<Value>,
+    pub tautan_grup_wa: Option<String>,
 }
 
 #[derive(Debug, Clone)]
@@ -43,6 +44,7 @@ pub struct UpdateCategoryInput {
     pub tutup_pada: Option<Timestamp>,
     pub tenggat_karya: Option<Timestamp>,
     pub bobot_penilaian: Option<Value>,
+    pub tautan_grup_wa: Option<String>,
 }
 
 #[derive(Debug, Clone)]
@@ -57,6 +59,38 @@ pub fn resolve_active_wave(waves: &[PriceWave], now: Timestamp) -> Option<&Price
     waves
         .iter()
         .find(|w| now >= w.mulai_pada && now <= w.berakhir_pada)
+}
+
+pub fn validate_whatsapp_group_url(raw: &str) -> bool {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() || trimmed.len() > 512 {
+        return false;
+    }
+    if trimmed.chars().any(|c| c.is_whitespace() || c.is_control()) {
+        return false;
+    }
+    let lower = trimmed.to_ascii_lowercase();
+    if let Some(rest) = lower.strip_prefix("https://chat.whatsapp.com/") {
+        !rest.is_empty()
+    } else if let Some(rest) = lower.strip_prefix("https://wa.me/") {
+        !rest.is_empty()
+    } else {
+        false
+    }
+}
+
+fn normalize_wa_group_url(raw: Option<&str>) -> Result<Option<String>, CategoryError> {
+    let Some(val) = raw.map(str::trim).filter(|s| !s.is_empty()) else {
+        return Ok(None);
+    };
+    if !validate_whatsapp_group_url(val) {
+        return Err(CategoryError::Validation(
+            "tautan_grup_wa",
+            "Tautan grup WhatsApp harus diawali https://chat.whatsapp.com/ atau https://wa.me/."
+                .to_owned(),
+        ));
+    }
+    Ok(Some(val.to_owned()))
 }
 
 pub fn slugify_category(raw: &str) -> String {
@@ -209,11 +243,12 @@ pub async fn create_category(
     let buka = input.buka_pada;
     let tutup = input.tutup_pada;
     let tenggat = input.tenggat_karya;
+    let tautan_grup_wa = normalize_wa_group_url(input.tautan_grup_wa.as_deref())?;
 
     let cat_id: u64 = db::transaction(async |tx| {
         let row = db::query!(
             tx,
-            "INSERT INTO categories (event_id, nama, slug, jenis, anggota_min, anggota_maks, deskripsi, harga, kuota, terisi, buka_pada, tutup_pada, tenggat_karya, bobot_penilaian, created_at, updated_at) VALUES ({eid}, {nama}, {slug}, {jenis}, {min_a}, {max_a}, {deskripsi}, {harga}, {kuota}, 0, {buka}, {tutup}, {tenggat}, {bobot_str}::jsonb, {now}, {now}) RETURNING id"
+            "INSERT INTO categories (event_id, nama, slug, jenis, anggota_min, anggota_maks, deskripsi, harga, kuota, terisi, buka_pada, tutup_pada, tenggat_karya, bobot_penilaian, tautan_grup_wa, created_at, updated_at) VALUES ({eid}, {nama}, {slug}, {jenis}, {min_a}, {max_a}, {deskripsi}, {harga}, {kuota}, 0, {buka}, {tutup}, {tenggat}, {bobot_str}::jsonb, {tautan_grup_wa}, {now}, {now}) RETURNING id"
         )
         .select_one()
         .await?
@@ -298,6 +333,7 @@ pub async fn update_category(
     let buka = input.buka_pada;
     let tutup = input.tutup_pada;
     let tenggat = input.tenggat_karya;
+    let tautan_grup_wa = normalize_wa_group_url(input.tautan_grup_wa.as_deref())?;
 
     // Lock the category row before checking kuota < terisi to prevent TOCTOU overbooking.
     let tx_outcome = db::transaction(async |tx| {
@@ -320,7 +356,7 @@ pub async fn update_category(
 
         db::query!(
             tx,
-            "UPDATE categories SET nama = {nama}, jenis = {jenis}, anggota_min = {min_a}, anggota_maks = {max_a}, deskripsi = {deskripsi}, harga = {harga}, kuota = {kuota}, buka_pada = {buka}, tutup_pada = {tutup}, tenggat_karya = {tenggat}, bobot_penilaian = {bobot_str}::jsonb, updated_at = {now} WHERE id = {cid} AND event_id = {eid}"
+            "UPDATE categories SET nama = {nama}, jenis = {jenis}, anggota_min = {min_a}, anggota_maks = {max_a}, deskripsi = {deskripsi}, harga = {harga}, kuota = {kuota}, buka_pada = {buka}, tutup_pada = {tutup}, tenggat_karya = {tenggat}, bobot_penilaian = {bobot_str}::jsonb, tautan_grup_wa = {tautan_grup_wa}, updated_at = {now} WHERE id = {cid} AND event_id = {eid}"
         )
         .update()
         .await?;

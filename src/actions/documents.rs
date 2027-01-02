@@ -343,3 +343,81 @@ pub async fn find_public_document_by_token(
     };
     Ok(Some((doc, media)))
 }
+
+#[derive(Debug, Clone)]
+pub struct ParticipantDocumentEntry {
+    pub id: u64,
+    pub judul: String,
+    pub group_key: String,
+    pub versi: i32,
+    pub mime_type: String,
+    pub size_bytes: i64,
+    pub updated_at: String,
+}
+
+pub async fn load_participant_documents_grouped(
+    event_id: u64,
+    org_id: u64,
+) -> laravel::Result<Vec<(String, Vec<ParticipantDocumentEntry>)>> {
+    let eid = event_id as i64;
+    let oid = org_id as i64;
+    let rows = db::query!(
+        "SELECT ed.id, ed.group_key, ed.judul, ed.versi, ed.updated_at, mf.mime_type, mf.size_bytes
+         FROM event_documents ed
+         INNER JOIN media_files mf ON mf.id = ed.media_file_id
+         WHERE ed.event_id = {eid}
+           AND ed.akses = 'peserta'
+           AND ed.diarsipkan_pada IS NULL
+           AND mf.is_public = FALSE
+           AND mf.organization_id = {oid}
+         ORDER BY ed.group_key ASC, ed.versi DESC"
+    )
+    .select()
+    .await?;
+
+    let mut groups: BTreeMap<String, Vec<ParticipantDocumentEntry>> = BTreeMap::new();
+    for row in rows {
+        let id: i64 = row.try_get("id")?;
+        let group_key: String = row.try_get("group_key")?;
+        let updated_at: laravel::time::Timestamp = row.try_get("updated_at")?;
+        let entry = ParticipantDocumentEntry {
+            id: id as u64,
+            judul: row.try_get("judul")?,
+            group_key: group_key.clone(),
+            versi: row.try_get("versi")?,
+            mime_type: row.try_get("mime_type")?,
+            size_bytes: row.try_get("size_bytes")?,
+            updated_at: updated_at.to_string(),
+        };
+        groups.entry(group_key).or_default().push(entry);
+    }
+
+    Ok(groups.into_iter().collect())
+}
+
+pub async fn find_participant_document_for_download(
+    event_id: u64,
+    org_id: u64,
+    doc_id: u64,
+) -> laravel::Result<Option<(EventDocument, MediaFile)>> {
+    let Some(doc) = EventDocument::first_where(
+        EventDocument::id.eq(doc_id)
+            & EventDocument::event_id.eq(event_id)
+            & EventDocument::akses.eq("peserta")
+            & EventDocument::diarsipkan_pada.is_null(),
+    )
+    .await?
+    else {
+        return Ok(None);
+    };
+    let Some(media) = MediaFile::first_where(
+        MediaFile::id.eq(doc.media_file_id)
+            & MediaFile::organization_id.eq(org_id)
+            & MediaFile::is_public.eq(false),
+    )
+    .await?
+    else {
+        return Ok(None);
+    };
+    Ok(Some((doc, media)))
+}

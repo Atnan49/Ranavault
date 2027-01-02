@@ -35,6 +35,7 @@ pub struct CategoryForm {
     pub tutup_pada: Option<String>,
     pub tenggat_karya: Option<String>,
     pub bobot_penilaian: Option<Value>,
+    pub tautan_grup_wa: Option<String>,
 }
 
 #[laravel::input]
@@ -243,6 +244,7 @@ pub async fn store(
             tutup_pada,
             tenggat_karya,
             bobot_penilaian: input.bobot_penilaian,
+            tautan_grup_wa: input.tautan_grup_wa,
         },
     )
     .await
@@ -292,6 +294,7 @@ pub async fn update(
             tutup_pada,
             tenggat_karya,
             bobot_penilaian: input.bobot_penilaian,
+            tautan_grup_wa: input.tautan_grup_wa,
         },
     )
     .await
