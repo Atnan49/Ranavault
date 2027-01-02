@@ -293,12 +293,15 @@ pub async fn show(Params(event_id): Params<u64>) -> laravel::Result<Page> {
         .map_err(|_| laravel::abort(404))?;
     let payload = build_event_props(&event).await?;
     let can_manage = matches!(active.role, OrgRole::Pemilik | OrgRole::AdminEvent);
+    let pending_count =
+        crate::http::handlers::event_participants::count_pending_verifications(event.id).await?;
 
     Ok(inertia::render(
         "Dashboard/Event/Show",
         props! {
             "eventData" => payload,
             "canManageEvents" => can_manage,
+            "pendingVerificationCount" => pending_count,
         },
     ))
 }

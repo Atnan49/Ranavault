@@ -4,12 +4,12 @@ use laravel::prelude::*;
 
 use crate::http::handlers::{
     account, auth, dashboard, event_announcements, event_branding, event_categories,
-    event_documents, event_forms, events, invitations, media, organization, passwords, portal,
-    verification, welcome,
+    event_documents, event_forms, event_participants, events, invitations, media, organization,
+    passwords, portal, verification, welcome,
 };
 use crate::http::middleware::{
-    require_event_manager, require_owner, resolve_active_organization,
-    resolve_optional_active_organization,
+    require_event_manager, require_owner, require_participant_reviewer,
+    resolve_active_organization, resolve_optional_active_organization,
 };
 
 pub fn routes(route: &mut Router, app_domain: &str, portal_base_domain: &str) {
@@ -68,7 +68,38 @@ pub fn routes(route: &mut Router, app_domain: &str, portal_base_domain: &str) {
                     route.get("/media/{token}", media::show_app);
                     route.get("/dashboard/event/{event_id}", events::show);
 
+                    route.middleware(require_participant_reviewer).group(|route| {
+                        route.get(
+                            "/dashboard/event/{event_id}/peserta",
+                            event_participants::index,
+                        );
+                        route.get(
+                            "/dashboard/event/{event_id}/peserta/{reg_id}",
+                            event_participants::show,
+                        );
+                        route.post(
+                            "/dashboard/event/{event_id}/peserta/{reg_id}/setujui",
+                            event_participants::approve,
+                        );
+                        route.post(
+                            "/dashboard/event/{event_id}/peserta/{reg_id}/tolak",
+                            event_participants::reject,
+                        );
+                        route.get(
+                            "/dashboard/event/{event_id}/peserta/{reg_id}/berkas/{answer_id}",
+                            event_participants::download_answer_file,
+                        );
+                        route.get(
+                            "/dashboard/event/{event_id}/peserta/{reg_id}/bukti/{payment_id}",
+                            event_participants::download_payment_proof,
+                        );
+                    });
+
                     route.middleware(require_event_manager).group(|route| {
+                        route.post(
+                            "/dashboard/event/{event_id}/peserta/{reg_id}/batalkan",
+                            event_participants::cancel,
+                        );
                         route.get("/dashboard/buat", events::create_page);
                         route.post("/dashboard/buat", events::store_draft);
                         route.get("/dashboard/cek-subdomain", events::check_subdomain);

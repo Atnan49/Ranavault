@@ -6,6 +6,7 @@ pub mod event_branding;
 pub mod event_categories;
 pub mod event_documents;
 pub mod event_forms;
+pub mod event_participants;
 pub mod events;
 pub mod invitations;
 pub mod media;
