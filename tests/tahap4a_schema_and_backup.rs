@@ -283,7 +283,7 @@ async fn backup_verify_covers_all_26_tables_with_zero_broken_fks() -> laravel::R
             .await?;
 
             let report = verify_logical_backup_restore().await?;
-            assert_eq!(report.source_counts.len(), 26);
+            assert_eq!(report.source_counts.len(), 27);
             assert_eq!(report.source_counts, report.restored_counts);
             assert_eq!(report.broken_fk_count, 0);
             assert!(*report.source_counts.get("participants").unwrap() >= 1);

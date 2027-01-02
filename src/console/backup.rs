@@ -4,7 +4,7 @@ use laravel::console::{Console, command};
 use laravel::db::{self, AssertSqlSafe};
 use serde_json::{Map, Value};
 
-const CORE_TABLES: [&str; 26] = [
+const CORE_TABLES: [&str; 27] = [
     "users",
     "social_accounts",
     "organizations",
@@ -23,6 +23,7 @@ const CORE_TABLES: [&str; 26] = [
     "price_waves",
     "form_fields",
     "participants",
+    "participant_tokens",
     "registrations",
     "teams",
     "team_members",
@@ -149,6 +150,8 @@ async fn run_verify(schema_name: &str) -> laravel::Result<BackupVerifyReport> {
          (SELECT COUNT(*) FROM {schema_name}.price_waves pw LEFT JOIN {schema_name}.categories c ON c.id = pw.category_id WHERE c.id IS NULL) + \
          (SELECT COUNT(*) FROM {schema_name}.form_fields ff LEFT JOIN {schema_name}.events e ON e.id = ff.event_id WHERE e.id IS NULL) + \
          (SELECT COUNT(*) FROM {schema_name}.participants pt LEFT JOIN {schema_name}.events e ON e.id = pt.event_id WHERE e.id IS NULL) + \
+         (SELECT COUNT(*) FROM {schema_name}.participant_tokens ptk LEFT JOIN {schema_name}.events e ON e.id = ptk.event_id WHERE e.id IS NULL) + \
+         (SELECT COUNT(*) FROM {schema_name}.participant_tokens ptk LEFT JOIN {schema_name}.participants pt ON pt.id = ptk.participant_id WHERE pt.id IS NULL) + \
          (SELECT COUNT(*) FROM {schema_name}.registrations r LEFT JOIN {schema_name}.events e ON e.id = r.event_id WHERE e.id IS NULL) + \
          (SELECT COUNT(*) FROM {schema_name}.registrations r LEFT JOIN {schema_name}.categories c ON c.id = r.category_id WHERE c.id IS NULL) + \
          (SELECT COUNT(*) FROM {schema_name}.registrations r LEFT JOIN {schema_name}.participants pt ON pt.id = r.participant_id WHERE r.participant_id IS NOT NULL AND pt.id IS NULL) + \
@@ -187,7 +190,7 @@ async fn run_verify(schema_name: &str) -> laravel::Result<BackupVerifyReport> {
     })
 }
 
-/// Export all 26 core tables from one REPEATABLE READ snapshot in memory, restore into an isolated UUID schema, verify counts and FK integrity, and clean up.
+/// Export all 27 core tables from one REPEATABLE READ snapshot in memory, restore into an isolated UUID schema, verify counts and FK integrity, and clean up.
 #[command("db:backup-verify")]
 pub async fn backup_verify_cmd(console: &mut Console) -> laravel::Result<()> {
     let report = verify_logical_backup_restore().await?;
