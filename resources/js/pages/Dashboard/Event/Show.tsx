@@ -5,6 +5,7 @@ import EventLayout, { type EventPayload } from '../../../layouts/EventLayout';
 interface ShowProps {
     eventData: EventPayload;
     canManageEvents: boolean;
+    pendingVerificationCount?: number;
 }
 
 interface TimelineItem {
@@ -25,7 +26,11 @@ const PHASE_COPY: Record<string, string> = {
     diblokir: 'Diblokir',
 };
 
-export default function EventShow({ eventData, canManageEvents }: ShowProps) {
+export default function EventShow({
+    eventData,
+    canManageEvents,
+    pendingVerificationCount = 0,
+}: ShowProps) {
     const event = eventData.event!;
     const portalBase = eventData.portalBase;
     const isReadOnly = event.status === 'selesai' || event.status === 'diblokir';
@@ -75,6 +80,7 @@ export default function EventShow({ eventData, canManageEvents }: ShowProps) {
                 portalBase={portalBase}
                 portalScheme={eventData.portalScheme}
                 activeTab="ringkasan"
+                pendingVerificationCount={pendingVerificationCount}
             >
                 <div className="grid gap-4 sm:grid-cols-3">
                     <div className="rv-card p-5">

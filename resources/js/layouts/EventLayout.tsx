@@ -134,7 +134,8 @@ interface EventLayoutProps {
     event: EventSummaryRecord;
     portalBase: string;
     portalScheme?: string;
-    activeTab: 'ringkasan' | 'wizard' | 'tampilan' | 'kategori' | 'form' | 'konten' | 'pengaturan';
+    activeTab: 'ringkasan' | 'peserta' | 'wizard' | 'tampilan' | 'kategori' | 'form' | 'konten' | 'pengaturan';
+    pendingVerificationCount?: number;
     description?: string;
     children: ReactNode;
 }
@@ -144,6 +145,7 @@ export default function EventLayout({
     portalBase,
     portalScheme,
     activeTab,
+    pendingVerificationCount,
     description,
     children,
 }: EventLayoutProps) {
@@ -151,39 +153,53 @@ export default function EventLayout({
     const activeOrg = page.props.org?.active ?? null;
     const errorFlash = page.props.error ?? null;
     const canManage = activeOrg?.role === 'pemilik' || activeOrg?.role === 'admin_event';
+    const canReviewParticipants =
+        canManage || activeOrg?.role === 'verifikator';
 
     const tabs = [
-        { key: 'ringkasan', label: 'Ringkasan', href: `/dashboard/event/${event.id}`, show: true },
+        { key: 'ringkasan', label: 'Ringkasan', href: `/dashboard/event/${event.id}`, show: true, badge: 0 },
+        {
+            key: 'peserta',
+            label: 'Peserta',
+            href: `/dashboard/event/${event.id}/peserta`,
+            show: canReviewParticipants,
+            badge: pendingVerificationCount ?? 0,
+        },
         {
             key: 'wizard',
             label: 'Wizard',
             href: `/dashboard/event/${event.id}/buat/1`,
             show: canManage,
+            badge: 0,
         },
         {
             key: 'tampilan',
             label: 'Tampilan',
             href: `/dashboard/event/${event.id}/tampilan`,
             show: canManage,
+            badge: 0,
         },
         {
             key: 'kategori',
             label: 'Kategori',
             href: `/dashboard/event/${event.id}/kategori`,
             show: canManage,
+            badge: 0,
         },
-        { key: 'form', label: 'Form', href: `/dashboard/event/${event.id}/form`, show: canManage },
+        { key: 'form', label: 'Form', href: `/dashboard/event/${event.id}/form`, show: canManage, badge: 0 },
         {
             key: 'konten',
             label: 'Konten',
             href: `/dashboard/event/${event.id}/konten`,
             show: canManage,
+            badge: 0,
         },
         {
             key: 'pengaturan',
             label: 'Pengaturan',
             href: `/dashboard/event/${event.id}/pengaturan`,
             show: canManage,
+            badge: 0,
         },
     ].filter((t) => t.show);
 
@@ -224,6 +240,11 @@ export default function EventLayout({
                                 }`}
                             >
                                 {tab.label}
+                                {tab.badge > 0 ? (
+                                    <span className="ml-2 inline-flex min-w-[20px] items-center justify-center rounded-full bg-[#FBE180] px-1.5 py-0.5 text-[11px] font-semibold text-[#0C0C0F]">
+                                        {tab.badge}
+                                    </span>
+                                ) : null}
                             </Link>
                         );
                     })}
