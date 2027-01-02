@@ -26,7 +26,7 @@ const SECTIONS = [
     {
         id: 'prosedur',
         title: 'Cara pengajuan & waktu proses',
-        body: 'Kirim pengajuan ke finance@ranavault.com atau support@ranavault.com (atau hubungi +62 878-3874-8563) dengan menyertakan nomor transaksi, email akun panitia, serta alasan pengajuan. Tim kami memverifikasi laporan maksimal 3 hari kerja, dan dana yang disetujui dikembalikan ke rekening atau metode pembayaran asal dalam 3 hingga 7 hari kerja.',
+        body: 'Kirim pengajuan ke finance@ranavault.com atau support@ranavault.com (atau hubungi +62 823-2398-7559) dengan menyertakan nomor transaksi, email akun panitia, serta alasan pengajuan. Tim kami memverifikasi laporan maksimal 3 hari kerja, dan dana yang disetujui dikembalikan ke rekening atau metode pembayaran asal dalam 3 hingga 7 hari kerja.',
     },
 ];
 

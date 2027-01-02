@@ -41,7 +41,7 @@ const SECTIONS = [
     {
         id: 'kontak-privasi',
         title: 'Kontak pengelola data',
-        body: 'Pertanyaan atau permintaan terkait data pribadi dapat dikirim ke support@ranavault.com, melalui telepon/WhatsApp +62 878-3874-8563, atau alamat usaha Dusun Teluk, RT 02/RW 03, Desa Sambirejo, Kec. Mantingan, Kab. Ngawi, Jawa Timur 63257.',
+        body: 'Pertanyaan atau permintaan terkait data pribadi dapat dikirim ke support@ranavault.com, melalui telepon/WhatsApp +62 823-2398-7559, atau alamat usaha Dusun Teluk, RT 02/RW 03, Desa Sambirejo, Kec. Mantingan, Kab. Ngawi, Jawa Timur 63257.',
     },
 ];
 

@@ -25,10 +25,10 @@ export default function LandingFooter() {
                             support@ranavault.com
                         </a>
                         <a
-                            href="tel:+6287838748563"
+                            href="tel:+6282323987559"
                             className="inline-flex min-h-[44px] items-center text-[var(--lp-ink)] transition-colors duration-[180ms] hover:text-[var(--lp-lavender)]"
                         >
-                            +62 878-3874-8563
+                            +62 823-2398-7559
                         </a>
                     </div>
                     <p className="text-[13px]">
