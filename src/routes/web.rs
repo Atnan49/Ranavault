@@ -233,6 +233,21 @@ pub fn routes(route: &mut Router, app_domain: &str, portal_base_domain: &str) {
     route.domain(&portal_pattern).group(|route| {
         route.get("/", portal::home::show);
         route.get("/kategori/{slug}", portal::categories::show);
+        route.get("/kategori/{slug}/daftar", portal::daftar::show);
+        route
+            .post("/kategori/{slug}/daftar", portal::daftar::store)
+            .middleware((
+                Throttle::per_minute(15).bucket("portal-register"),
+                LimitBody::megabytes(18),
+            ));
+        route.get("/status/{status_token}", portal::status::show);
+        route
+            .post("/status/{status_token}/unggah-bukti", portal::status::upload_proof)
+            .middleware((
+                Throttle::per_minute(10).bucket("portal-proof-upload"),
+                LimitBody::megabytes(6),
+            ));
+        route.get("/status/{status_token}/qris", portal::status::qris);
         route.get("/dokumen", portal::documents::index);
         route.get("/dokumen/{token}", portal::documents::download);
         route.get("/pengumuman", portal::announcements::index);

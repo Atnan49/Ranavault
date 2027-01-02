@@ -245,10 +245,33 @@ pub async fn show(Params(subdomain): Params<String>) -> laravel::Result<Response
         } else {
             format!("Sisa {remaining} dari {} kuota", cat.kuota)
         };
+        let has_active_wave = waves.is_empty() || resolve_active_wave(&waves, now_ts).is_some();
+        let before_open = cat.buka_pada.is_some_and(|t| now_ts < t);
+        let after_close = cat.tutup_pada.is_some_and(|t| now_ts > t);
+        let can_register = phase == EventPhase::Open
+            && !cat_slug.is_empty()
+            && !before_open
+            && !after_close
+            && has_active_wave
+            && remaining > 0;
+
         let detail_link = if cat_slug.is_empty() {
             String::new()
+        } else if can_register {
+            format!(
+                r#"<div class="cat-actions"><a class="cat-link" href="/kategori/{cat_slug}">Detail kategori</a><a class="cat-cta" href="/kategori/{cat_slug}/daftar">Daftar sekarang</a></div>"#
+            )
         } else {
-            format!(r#"<a class="cat-link" href="/kategori/{cat_slug}">Detail kategori</a>"#)
+            let disabled_label = if phase == EventPhase::GraceReadOnly || after_close || !has_active_wave {
+                "Pendaftaran ditutup"
+            } else if before_open {
+                "Segera dibuka"
+            } else {
+                "Kuota penuh"
+            };
+            format!(
+                r#"<div class="cat-actions"><a class="cat-link" href="/kategori/{cat_slug}">Detail kategori</a><span class="cat-cta cat-cta-disabled" aria-disabled="true">{disabled_label}</span></div>"#
+            )
         };
         let format_label = if cat.jenis == "tim" {
             format!("Tim {} sampai {} orang", cat.anggota_min, cat.anggota_maks)
@@ -609,6 +632,10 @@ body {{ margin: 0; font-family: {font_css}; background: var(--surface); color: v
 .cat-price {{ font-weight: 600; color: var(--accent); white-space: nowrap; }}
 .cat-meta, .cat-quota, .muted, .meta {{ margin: 0; font-size: 14px; color: var(--muted); }}
 .cat-link {{ margin-top: 8px; display: inline-flex; align-items: center; min-height: 44px; color: var(--accent); font-weight: 500; text-decoration: none; }}
+.cat-actions {{ display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: 8px; }}
+.cat-actions .cat-link {{ margin-top: 0; }}
+.cat-cta {{ display: inline-flex; align-items: center; justify-content: center; min-height: 44px; padding: 0 16px; border-radius: 999px; background: var(--accent); color: var(--on-accent); font-weight: 600; font-size: 14px; text-decoration: none; }}
+.cat-cta-disabled {{ background: #E6E8EB; color: #5B6068; cursor: not-allowed; }}
 .summary-list {{ display: grid; gap: 10px; }}
 .summary-row {{ background: #FFFFFF; border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }}
 .badge-pin {{ display: inline-block; padding: 2px 8px; border-radius: 999px; background: #EEF2FF; color: var(--accent); font-weight: 600; font-size: 12px; }}

@@ -1,10 +1,12 @@
 pub mod announcements;
 pub mod categories;
+pub mod daftar;
 pub mod documents;
 pub mod home;
 pub mod proofs;
 pub mod registrations;
 pub mod reports;
+pub mod status;
 
 use laravel::prelude::*;
 

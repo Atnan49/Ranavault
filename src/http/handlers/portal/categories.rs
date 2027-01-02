@@ -91,14 +91,25 @@ pub async fn show(Params((subdomain, slug)): Params<(String, String)>) -> larave
     let no_active_wave = !waves.is_empty()
         && crate::actions::categories::resolve_active_wave(&waves, now_ts).is_none();
 
+    let cat_slug_esc = escape_html(category.slug.as_deref().unwrap_or(""));
+    let can_register = phase == EventPhase::Open
+        && !after_close
+        && !no_active_wave
+        && !before_open
+        && remaining > 0
+        && !cat_slug_esc.is_empty();
     let notice = if phase == EventPhase::GraceReadOnly || after_close || no_active_wave {
-        "Pendaftaran ditutup."
+        r#"<div class="notice" role="status">Pendaftaran ditutup.</div>"#.to_owned()
     } else if before_open {
-        "Pendaftaran segera dibuka."
+        r#"<div class="notice" role="status">Pendaftaran segera dibuka.</div>"#.to_owned()
     } else if remaining == 0 {
-        "Kuota penuh."
+        r#"<div class="notice" role="status">Kuota penuh.</div>"#.to_owned()
+    } else if can_register {
+        format!(
+            r#"<div style="margin-top:18px;"><a href="/kategori/{cat_slug_esc}/daftar" class="btn-register">Daftar sekarang</a></div>"#
+        )
     } else {
-        "Pendaftaran penuh melalui browser dibuka pada Tahap 4. Halaman ini menampilkan rincian resmi kategori dan jadwal gelombang."
+        r#"<div class="notice" role="status">Pendaftaran ditutup.</div>"#.to_owned()
     };
 
     let title = escape_html(&event.judul);
@@ -132,7 +143,6 @@ pub async fn show(Params((subdomain, slug)): Params<(String, String)>) -> larave
         .section::<crate::config::Domains>()
         .portal_base_domain();
     let scheme = portal_scheme();
-    let cat_slug_esc = escape_html(category.slug.as_deref().unwrap_or(""));
     let canonical_url = escape_html(&format!(
         "{scheme}://{}.{}/kategori/{cat_slug_esc}",
         event.subdomain, portal_base
@@ -202,6 +212,7 @@ th, td {{ text-align: left; padding: 10px 8px; border-bottom: 1px solid var(--li
 .score-list {{ list-style: none; padding: 0; margin: 0; display: grid; gap: 8px; }}
 .score-list li {{ display: flex; justify-content: space-between; border-bottom: 1px solid var(--line); padding-bottom: 6px; }}
 .notice {{ background: #F0F4FF; border: 1px solid #C9D8FF; color: #1E3A8A; border-radius: 10px; padding: 14px 16px; margin-top: 16px; }}
+.btn-register {{ display: inline-flex; align-items: center; justify-content: center; min-height: 44px; padding: 0 22px; border-radius: 999px; background: var(--accent); color: var(--on-accent); text-decoration: none; font-weight: 600; font-size: 15px; }}
 footer {{ margin-top: 32px; font-size: 13px; color: var(--muted); display: flex; justify-content: space-between; flex-wrap: wrap; gap: 12px; }}
 </style>
 </head>
@@ -215,7 +226,7 @@ footer {{ margin-top: 32px; font-size: 13px; color: var(--muted); display: flex;
 <p style="color:#5B6068;">{cat_desc}</p>
 <p><strong>Format:</strong> {format_label} | <strong>Sisa kuota:</strong> {remaining} dari {kuota}</p>
 {tenggat_html}
-<div class="notice" role="status">{notice}</div>
+{notice}
 </section>
 <section class="card">
 <h2>Biaya &amp; gelombang</h2>

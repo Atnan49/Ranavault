@@ -112,7 +112,8 @@ async fn portal_ssr_renders_opengraph_escapes_xss_and_shows_category_details(
     cat_page.assert_see("Aktif");
     cat_page.assert_see("Riset");
     cat_page.assert_see("40%");
-    cat_page.assert_see("Tahap 4");
+    cat_page.assert_see("/kategori/ui-ux/daftar");
+    cat_page.assert_see("Daftar sekarang");
 
     Ok(())
 }
