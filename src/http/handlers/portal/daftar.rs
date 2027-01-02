@@ -846,6 +846,7 @@ pub async fn store(
         persetujuan_wali: values.persetujuan_wali,
         nama_wali: form.nama_wali.clone(),
         ttl_minutes: ttl_hours * 60,
+        authenticated_participant_id: None,
     };
 
     match reserve_seat_full(input).await {

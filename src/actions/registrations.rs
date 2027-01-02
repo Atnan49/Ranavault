@@ -57,6 +57,7 @@ pub struct FullRegistrationInput {
     pub persetujuan_wali: bool,
     pub nama_wali: Option<String>,
     pub ttl_minutes: i64,
+    pub authenticated_participant_id: Option<u64>,
 }
 
 #[derive(Debug, Clone)]
@@ -722,6 +723,8 @@ pub async fn reserve_seat_full(
     let persetujuan_data = input.persetujuan_data;
     let di_bawah_umur = input.di_bawah_umur;
     let persetujuan_wali = input.persetujuan_wali;
+    let mode_akses_peserta = event.mode_akses_peserta.clone();
+    let auth_participant_id = input.authenticated_participant_id;
 
     let tx_result: laravel::Result<FullTxOutcome> = db::transaction(async |tx| {
         if let Some(existing) = db::query!(
@@ -801,21 +804,55 @@ pub async fn reserve_seat_full(
             });
         };
 
-        // Upsert lightweight participant row for Tahap 4B continuity (password_hash stays NULL in 4A).
-        db::query!(
-            tx,
-            "INSERT INTO participants (event_id, email, nama, whatsapp, asal_instansi, created_at, updated_at) VALUES ({eid}, {email}, {nama}, {whatsapp}, {asal_instansi}, {now}, {now}) ON CONFLICT (event_id, email) DO NOTHING"
-        )
-        .statement()
-        .await?;
-        let p_row = db::query!(
-            tx,
-            "SELECT id FROM participants WHERE event_id = {eid} AND email = {email} LIMIT 1"
-        )
-        .select_one()
-        .await?
-        .ok_or_else(|| laravel::Error::msg("participant lookup returned no row"))?;
-        let participant_id: i64 = p_row.try_get("id")?;
+        // Link participant row cleanly while preventing anonymous attachment to password-protected accounts.
+        let participant_id: Option<i64> = if let Some(auth_pid) = auth_participant_id {
+            let apid = auth_pid as i64;
+            let owned = db::query!(
+                tx,
+                "SELECT id FROM participants WHERE id = {apid} AND event_id = {eid} LIMIT 1"
+            )
+            .select_one()
+            .await?;
+            owned.map(|r| r.try_get::<i64>("id")).transpose()?
+        } else {
+            let existing_pt = db::query!(
+                tx,
+                "SELECT id, password_hash FROM participants WHERE event_id = {eid} AND email = {email} LIMIT 1"
+            )
+            .select_one()
+            .await?;
+            match existing_pt {
+                Some(row) => {
+                    let pw: Option<String> = row.try_get("password_hash")?;
+                    if mode_akses_peserta == "dengan_akun" && pw.is_some() {
+                        None
+                    } else {
+                        Some(row.try_get::<i64>("id")?)
+                    }
+                }
+                None => {
+                    db::query!(
+                        tx,
+                        "INSERT INTO participants (event_id, email, nama, whatsapp, asal_instansi, created_at, updated_at) VALUES ({eid}, {email}, {nama}, {whatsapp}, {asal_instansi}, {now}, {now}) ON CONFLICT (event_id, email) DO NOTHING"
+                    )
+                    .statement()
+                    .await?;
+                    let p_row = db::query!(
+                        tx,
+                        "SELECT id, password_hash FROM participants WHERE event_id = {eid} AND email = {email} LIMIT 1"
+                    )
+                    .select_one()
+                    .await?
+                    .ok_or_else(|| laravel::Error::msg("participant lookup returned no row"))?;
+                    let pw: Option<String> = p_row.try_get("password_hash")?;
+                    if mode_akses_peserta == "dengan_akun" && pw.is_some() {
+                        None
+                    } else {
+                        Some(p_row.try_get::<i64>("id")?)
+                    }
+                }
+            }
+        };
 
         let status_val = if harga_live == 0 {
             "lunas"

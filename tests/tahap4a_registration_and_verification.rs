@@ -61,6 +61,7 @@ fn base_individual_input(event_id: u64, category_id: u64, idem: &str) -> FullReg
         persetujuan_wali: false,
         nama_wali: None,
         ttl_minutes: 24 * 60,
+        authenticated_participant_id: None,
     }
 }
 

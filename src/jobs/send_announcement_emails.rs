@@ -1,7 +1,9 @@
 use laravel::mail::{self, Address, Message};
 use laravel::queue::{Queueable, job};
 
-use crate::actions::announcements::{list_announcement_recipient_emails, sanitize_mail_header_text};
+use crate::actions::announcements::{
+    list_announcement_recipient_emails_for_akses, sanitize_mail_header_text,
+};
 use crate::jobs::{load_event_reply_to, resolve_event_mail_from};
 use crate::models::{Announcement, Event};
 
@@ -24,7 +26,8 @@ impl SendAnnouncementEmails {
             return Ok(());
         };
 
-        let recipients = list_announcement_recipient_emails(event.id).await?;
+        let recipients =
+            list_announcement_recipient_emails_for_akses(event.id, &announcement.akses).await?;
         if recipients.is_empty() {
             return Ok(());
         }

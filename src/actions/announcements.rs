@@ -77,33 +77,66 @@ pub fn is_valid_simple_email(raw: &str) -> bool {
     labels.last().is_some_and(|tld| tld.len() >= 2 && tld.chars().all(|c| c.is_ascii_alphabetic()))
 }
 
-pub async fn count_announcement_recipients(event_id: u64) -> laravel::Result<i64> {
+pub async fn count_announcement_recipients_for_akses(
+    event_id: u64,
+    akses: &str,
+) -> laravel::Result<i64> {
     let eid = event_id as i64;
-    let row = db::query!(
-        "SELECT COUNT(DISTINCT LOWER(BTRIM(email))) AS cnt
-         FROM registrations
-         WHERE event_id = {eid}
-           AND status NOT IN ('kedaluwarsa', 'dibatalkan', 'ditolak')
-           AND kuota_dilepas_pada IS NULL"
-    )
-    .select_one()
-    .await?
+    let only_lunas = akses.trim().eq_ignore_ascii_case("peserta");
+    let row = if only_lunas {
+        db::query!(
+            "SELECT COUNT(DISTINCT LOWER(BTRIM(email))) AS cnt
+             FROM registrations
+             WHERE event_id = {eid}
+               AND status = 'lunas'
+               AND kuota_dilepas_pada IS NULL"
+        )
+        .select_one()
+        .await?
+    } else {
+        db::query!(
+            "SELECT COUNT(DISTINCT LOWER(BTRIM(email))) AS cnt
+             FROM registrations
+             WHERE event_id = {eid}
+               AND status NOT IN ('kedaluwarsa', 'dibatalkan', 'ditolak')
+               AND kuota_dilepas_pada IS NULL"
+        )
+        .select_one()
+        .await?
+    }
     .ok_or_else(|| laravel::Error::msg("recipient count returned no row"))?;
     row.try_get("cnt").map_err(Into::into)
 }
 
-pub async fn list_announcement_recipient_emails(event_id: u64) -> laravel::Result<Vec<String>> {
+pub async fn list_announcement_recipient_emails_for_akses(
+    event_id: u64,
+    akses: &str,
+) -> laravel::Result<Vec<String>> {
     let eid = event_id as i64;
-    let rows = db::query!(
-        "SELECT DISTINCT LOWER(BTRIM(email)) AS email
-         FROM registrations
-         WHERE event_id = {eid}
-           AND status NOT IN ('kedaluwarsa', 'dibatalkan', 'ditolak')
-           AND kuota_dilepas_pada IS NULL
-         ORDER BY LOWER(BTRIM(email)) ASC"
-    )
-    .select()
-    .await?;
+    let only_lunas = akses.trim().eq_ignore_ascii_case("peserta");
+    let rows = if only_lunas {
+        db::query!(
+            "SELECT DISTINCT LOWER(BTRIM(email)) AS email
+             FROM registrations
+             WHERE event_id = {eid}
+               AND status = 'lunas'
+               AND kuota_dilepas_pada IS NULL
+             ORDER BY LOWER(BTRIM(email)) ASC"
+        )
+        .select()
+        .await?
+    } else {
+        db::query!(
+            "SELECT DISTINCT LOWER(BTRIM(email)) AS email
+             FROM registrations
+             WHERE event_id = {eid}
+               AND status NOT IN ('kedaluwarsa', 'dibatalkan', 'ditolak')
+               AND kuota_dilepas_pada IS NULL
+             ORDER BY LOWER(BTRIM(email)) ASC"
+        )
+        .select()
+        .await?
+    };
 
     let mut out = Vec::with_capacity(rows.len());
     for row in rows {
@@ -113,6 +146,14 @@ pub async fn list_announcement_recipient_emails(event_id: u64) -> laravel::Resul
         }
     }
     Ok(out)
+}
+
+pub async fn count_announcement_recipients(event_id: u64) -> laravel::Result<i64> {
+    count_announcement_recipients_for_akses(event_id, "umum").await
+}
+
+pub async fn list_announcement_recipient_emails(event_id: u64) -> laravel::Result<Vec<String>> {
+    list_announcement_recipient_emails_for_akses(event_id, "umum").await
 }
 
 fn validate_input(input: &AnnouncementInput) -> Result<(String, String, String), AnnouncementError> {
@@ -332,7 +373,7 @@ pub async fn claim_and_dispatch_announcement_email(
         ));
     }
 
-    let recipients = count_announcement_recipients(event_id)
+    let recipients = count_announcement_recipients_for_akses(event_id, &existing.akses)
         .await
         .map_err(|e| AnnouncementError::Database(e.to_string()))?;
 

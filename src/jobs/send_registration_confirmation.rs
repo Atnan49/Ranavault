@@ -44,8 +44,16 @@ impl SendRegistrationConfirmation {
                     .section::<crate::config::Domains>()
                     .portal_base_domain();
                 let scheme = portal_scheme();
+                let login_note = if event.mode_akses_peserta == "dengan_akun" {
+                    format!(
+                        "\nAnda juga dapat mengaktifkan akun peserta atau masuk melalui:\n{scheme}://{}.{portal_base}/masuk\n",
+                        event.subdomain
+                    )
+                } else {
+                    String::new()
+                };
                 format!(
-                    "\nPantau status & unggah bukti pembayaran di:\n{scheme}://{}.{portal_base}/status/{tok}\n",
+                    "\nPantau status & unggah bukti pembayaran di:\n{scheme}://{}.{portal_base}/status/{tok}\n{login_note}",
                     event.subdomain
                 )
             })

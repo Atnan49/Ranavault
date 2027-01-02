@@ -1,5 +1,6 @@
 mod release_expired_registrations;
 mod send_announcement_emails;
+mod send_participant_auth_email;
 mod send_payment_decision_email;
 mod send_registration_confirmation;
 
@@ -11,6 +12,7 @@ use crate::models::EventSection;
 
 pub use release_expired_registrations::ReleaseExpiredRegistrations;
 pub use send_announcement_emails::SendAnnouncementEmails;
+pub use send_participant_auth_email::SendParticipantAuthEmail;
 pub use send_payment_decision_email::SendPaymentDecisionEmail;
 pub use send_registration_confirmation::SendRegistrationConfirmation;
 
