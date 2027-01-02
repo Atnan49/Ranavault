@@ -193,7 +193,7 @@ export default function EventKonten({
                                 {Object.keys(docForm.errors).length > 0 ? (
                                     <div
                                         role="alert"
-                                        className="rounded-[var(--radius-control)] border border-[#FECDCA] bg-[#FEF3F2] px-4 py-3 text-[13px] text-[#B42318] sm:col-span-2"
+                                        className="rv-alert-danger px-4 py-3 text-[13px] sm:col-span-2"
                                     >
                                         {Object.values(docForm.errors).join(' ')}
                                     </div>
@@ -346,7 +346,7 @@ export default function EventKonten({
                                 {Object.keys(annForm.errors).length > 0 ? (
                                     <div
                                         role="alert"
-                                        className="rounded-[var(--radius-control)] border border-[#FECDCA] bg-[#FEF3F2] px-4 py-3 text-[13px] text-[#B42318] sm:col-span-2"
+                                        className="rv-alert-danger px-4 py-3 text-[13px] sm:col-span-2"
                                     >
                                         {Object.values(annForm.errors).join(' ')}
                                     </div>

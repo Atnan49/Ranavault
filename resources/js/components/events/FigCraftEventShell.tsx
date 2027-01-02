@@ -6,7 +6,15 @@ import type { SharedProps } from '../../types';
 
 interface FigCraftEventShellProps {
     event: EventSummaryRecord;
-    activeNav: 'ringkasan' | 'peserta' | 'tampilan' | 'kategori' | 'form' | 'konten' | 'pengaturan';
+    activeNav:
+        | 'ringkasan'
+        | 'peserta'
+        | 'wizard'
+        | 'tampilan'
+        | 'kategori'
+        | 'form'
+        | 'konten'
+        | 'pengaturan';
     pendingVerificationCount?: number;
     portalBase: string;
     portalScheme?: string;
@@ -69,6 +77,9 @@ export default function FigCraftEventShell({
 
     const portalItems = canManage
         ? [
+              ...(event.status === 'draf'
+                  ? [{ key: 'wizard', label: 'Wizard Terbit', href: `/dashboard/event/${event.id}/buat/1` }]
+                  : []),
               { key: 'tampilan', label: 'Tampilan Portal', href: `/dashboard/event/${event.id}/tampilan` },
               { key: 'kategori', label: 'Kategori & Kuota', href: `/dashboard/event/${event.id}/kategori` },
               { key: 'form', label: 'Formulir', href: `/dashboard/event/${event.id}/form` },

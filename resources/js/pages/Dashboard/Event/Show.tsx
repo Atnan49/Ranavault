@@ -83,25 +83,92 @@ export default function EventShow({
                 pendingVerificationCount={pendingVerificationCount}
             >
                 <div className="grid gap-4 sm:grid-cols-3">
-                    <div className="rv-card p-5">
-                        <p className="text-[13px] text-[var(--ink-muted)]">Status portal</p>
-                        <p className="mt-1 text-[16px] font-semibold text-[var(--ink)]">
+                    {pendingVerificationCount > 0 ? (
+                        <Link
+                            href={`/dashboard/event/${event.id}/peserta`}
+                            className="block rounded-[16px] bg-[#FBE180] p-5 text-[#0C0C0F] transition-opacity hover:opacity-95 focus-visible:outline-[#DAC6F9]"
+                        >
+                            <p className="text-[11px] font-semibold tracking-[0.08em] uppercase">
+                                Perlu Tindakan
+                            </p>
+                            <p className="mt-1.5 font-[family-name:var(--font-display)] text-[34px] leading-none">
+                                {pendingVerificationCount} bukti bayar
+                            </p>
+                            <p className="mt-2 text-[13px] opacity-80">
+                                Klik untuk memeriksa dan memverifikasi pembayaran masuk.
+                            </p>
+                        </Link>
+                    ) : (
+                        <div className="rounded-[16px] border border-[#1E2024] bg-[#131417] p-5">
+                            <p className="text-[11px] font-medium tracking-[0.08em] text-[#AAABAD] uppercase">
+                                Status Portal
+                            </p>
+                            <p className="mt-1.5 font-[family-name:var(--font-display)] text-[28px] leading-tight text-[#FEFFFF]">
+                                {PHASE_COPY[event.phase] ?? event.status}
+                            </p>
+                        </div>
+                    )}
+                    <div className="rounded-[16px] border border-[#1E2024] bg-[#131417] p-5">
+                        <p className="text-[11px] font-medium tracking-[0.08em] text-[#AAABAD] uppercase">
+                            Kuota Terisi
+                        </p>
+                        <p className="mt-1.5 font-[family-name:var(--font-display)] text-[34px] leading-none text-[#FEFFFF]">
+                            {usedSeats} / {totalSeats}
+                        </p>
+                        <p className="mt-2 text-[13px] text-[#AFB0B2]">
+                            {activeCats.length} kategori aktif
+                        </p>
+                    </div>
+                    <div className="rounded-[16px] border border-[#1E2024] bg-[#131417] p-5">
+                        <p className="text-[11px] font-medium tracking-[0.08em] text-[#AAABAD] uppercase">
+                            Jadwal Selesai
+                        </p>
+                        <p className="mt-1.5 font-[family-name:var(--font-display)] text-[34px] leading-none text-[#FEFFFF]">
+                            {event.tanggal_selesai ?? 'Belum diatur'}
+                        </p>
+                        <p className="mt-2 text-[13px] text-[#AFB0B2]">
                             {PHASE_COPY[event.phase] ?? event.status}
                         </p>
                     </div>
-                    <div className="rv-card p-5">
-                        <p className="text-[13px] text-[var(--ink-muted)]">Kategori aktif</p>
-                        <p className="mt-1 text-[24px] font-semibold text-[var(--ink)]">
-                            {activeCats.length}
-                        </p>
-                    </div>
-                    <div className="rv-card p-5">
-                        <p className="text-[13px] text-[var(--ink-muted)]">Kuota terisi</p>
-                        <p className="mt-1 text-[24px] font-semibold text-[var(--ink)]">
-                            {usedSeats} / {totalSeats}
-                        </p>
-                    </div>
                 </div>
+
+                {activeCats.length > 0 ? (
+                    <section className="mt-6 rounded-[16px] border border-[#1E2024] bg-[#131417] p-6">
+                        <h2 className="font-[family-name:var(--font-display)] text-[28px] font-normal leading-tight text-[#FEFFFF]">
+                            Status Kategori
+                        </h2>
+                        <div className="mt-4 space-y-4">
+                            {activeCats.map((cat, idx) => {
+                                const pct =
+                                    cat.kuota > 0
+                                        ? Math.min(100, Math.round((cat.terisi / cat.kuota) * 100))
+                                        : 0;
+                                const barColor = ['#DAC6F9', '#A6E8CD', '#FBE180'][idx % 3];
+                                return (
+                                    <div key={cat.id}>
+                                        <div className="mb-1.5 flex items-center justify-between gap-2 text-[14px]">
+                                            <span className="font-medium text-[#FEFFFF]">
+                                                {cat.nama}
+                                            </span>
+                                            <span className="font-[family-name:var(--font-mono)] text-[12px] text-[#AFB0B2]">
+                                                {cat.terisi} / {cat.kuota}
+                                            </span>
+                                        </div>
+                                        <div className="h-2 w-full overflow-hidden rounded-full bg-[#1E2024]">
+                                            <div
+                                                className="h-full rounded-full transition-all"
+                                                style={{
+                                                    width: `${pct}%`,
+                                                    backgroundColor: barColor,
+                                                }}
+                                            />
+                                        </div>
+                                    </div>
+                                );
+                            })}
+                        </div>
+                    </section>
+                ) : null}
 
                 {canManageEvents ? (
                     <form onSubmit={submitSections} className="rv-card mt-6 space-y-6 p-5 sm:p-8">
@@ -292,7 +359,7 @@ export default function EventShow({
                         {Object.keys(form.errors).length > 0 ? (
                             <div
                                 role="alert"
-                                className="rounded-[var(--radius-control)] border border-[#FECDCA] bg-[#FEF3F2] px-4 py-3 text-[13px] text-[#B42318]"
+                                className="rv-alert-danger px-4 py-3 text-[13px]"
                             >
                                 {Object.values(form.errors).join(' ')}
                             </div>

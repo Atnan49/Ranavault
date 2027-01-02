@@ -12,18 +12,7 @@ interface AuthLayoutProps {
 export function BrandMark() {
     return (
         <span className="inline-flex items-center gap-2.5 text-[17px] font-semibold tracking-[-0.02em] text-[var(--ink)]">
-            <svg
-                width="26"
-                height="26"
-                viewBox="0 0 26 26"
-                fill="none"
-                aria-hidden="true"
-                className="shrink-0"
-            >
-                <rect x="1" y="1" width="24" height="24" rx="6" fill="#15171A" />
-                <rect x="7" y="7" width="12" height="12" rx="3" stroke="#FFFFFF" strokeWidth="2" />
-                <rect x="11" y="11" width="4" height="4" rx="1" fill="#2F5BD8" />
-            </svg>
+            <VaultMark className="h-6 w-6 shrink-0" />
             <span>Ranavault</span>
         </span>
     );

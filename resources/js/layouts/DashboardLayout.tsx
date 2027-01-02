@@ -1,15 +1,21 @@
 import { Link, router, usePage } from '@inertiajs/react';
 import { type ReactNode, useEffect, useRef, useState } from 'react';
+import { VaultMark } from '../components/landing/FigCraftArt';
 import type { SharedProps } from '../types';
-import { BrandMark } from './AuthLayout';
 
 interface DashboardLayoutProps {
     title: string;
     description?: string;
+    headerRight?: ReactNode;
     children: ReactNode;
 }
 
-export default function DashboardLayout({ title, description, children }: DashboardLayoutProps) {
+export default function DashboardLayout({
+    title,
+    description,
+    headerRight,
+    children,
+}: DashboardLayoutProps) {
     const page = usePage<SharedProps>();
     const user = page.props.auth?.user ?? null;
     const activeOrg = page.props.org?.active ?? null;
@@ -20,6 +26,7 @@ export default function DashboardLayout({ title, description, children }: Dashbo
     const [menuOpen, setMenuOpen] = useState(false);
     const triggerRef = useRef<HTMLButtonElement | null>(null);
     const isOwner = activeOrg?.role === 'pemilik';
+    const canManageEvents = activeOrg?.role === 'pemilik' || activeOrg?.role === 'admin_event';
 
     useEffect(() => {
         if (!menuOpen) return;
@@ -46,26 +53,61 @@ export default function DashboardLayout({ title, description, children }: Dashbo
     };
 
     const navItems = [
-        { href: '/dashboard', label: 'Semua event', show: true },
+        { href: '/dashboard', label: 'Semua Event', show: true },
         { href: '/dashboard/organisasi', label: 'Organisasi', show: isOwner },
-        { href: '/dashboard/akun', label: 'Akun saya', show: true },
+        { href: '/dashboard/akun', label: 'Akun Saya', show: true },
     ].filter((item) => item.show);
 
     return (
-        <div className="flex min-h-dvh flex-col bg-[var(--bg-subtle)] text-[var(--ink)]">
-            <header className="sticky top-0 z-20 border-b border-[var(--line)] bg-[var(--bg)]">
-                <div className="mx-auto flex max-w-5xl items-center justify-between gap-4 px-4 py-2 sm:px-6">
-                    <div className="flex min-w-0 items-center gap-6">
+        <div className="flex min-h-dvh flex-col bg-[#090A0C] text-[#FEFFFF]">
+            <header className="sticky top-0 z-20 border-b border-[#1E2024] bg-[#090A0C]">
+                <div className="mx-auto flex max-w-[1200px] items-center justify-between gap-4 px-5 py-3 sm:px-6">
+                    <div className="flex min-w-0 items-center gap-3">
                         <Link
                             href="/dashboard"
-                            className="inline-flex min-h-[44px] shrink-0 items-center"
+                            className="inline-flex min-h-[44px] shrink-0 items-center gap-2.5 text-[17px] font-semibold tracking-[-0.02em] text-[#FEFFFF] focus-visible:outline-[#DAC6F9]"
                         >
-                            <BrandMark />
+                            <VaultMark className="h-6 w-6 shrink-0" />
+                            <span>Ranavault</span>
                         </Link>
-                        <nav
-                            aria-label="Navigasi panitia"
-                            className="hidden items-center gap-1 md:flex"
-                        >
+
+                        {activeOrg ? (
+                            <>
+                                <span
+                                    aria-hidden="true"
+                                    className="hidden text-[#3E414C] sm:inline"
+                                >
+                                    /
+                                </span>
+                                {orgList.length > 1 ? (
+                                    <div className="hidden min-w-0 sm:block">
+                                        <label className="sr-only" htmlFor="org-switcher-desktop">
+                                            Organisasi aktif
+                                        </label>
+                                        <select
+                                            id="org-switcher-desktop"
+                                            value={activeOrg.id}
+                                            onChange={(e) => handleSwitchOrg(Number(e.target.value))}
+                                            className="min-h-[38px] max-w-[260px] rounded-full border border-[#262830] bg-[#131417] px-3.5 text-[13px] font-medium text-[#FEFFFF] focus-visible:outline-[#DAC6F9]"
+                                        >
+                                            {orgList.map((org) => (
+                                                <option key={org.id} value={org.id}>
+                                                    {org.nama}
+                                                </option>
+                                            ))}
+                                        </select>
+                                    </div>
+                                ) : (
+                                    <span className="hidden max-w-[280px] truncate rounded-full border border-[#262830] bg-[#131417] px-3.5 py-1.5 text-[13px] font-medium text-[#FEFFFF] sm:inline-flex">
+                                        {activeOrg.nama} &middot; {activeOrg.role_label}
+                                    </span>
+                                )}
+                            </>
+                        ) : null}
+                    </div>
+
+                    <div className="hidden items-center gap-1.5 md:flex">
+                        <nav aria-label="Navigasi panitia" className="flex items-center gap-1">
                             {navItems.map((item) => {
                                 const active = currentUrl === item.href;
                                 return (
@@ -73,10 +115,10 @@ export default function DashboardLayout({ title, description, children }: Dashbo
                                         key={item.href}
                                         href={item.href}
                                         aria-current={active ? 'page' : undefined}
-                                        className={`inline-flex min-h-[44px] items-center rounded-[var(--radius-control)] px-3 text-[14px] font-medium transition-colors ${
+                                        className={`inline-flex min-h-[40px] items-center rounded-full px-3.5 text-[13px] font-medium transition-colors focus-visible:outline-[#DAC6F9] ${
                                             active
-                                                ? 'bg-[var(--bg-subtle)] text-[var(--ink)] underline decoration-[var(--accent)] decoration-2 underline-offset-8'
-                                                : 'text-[var(--ink-muted)] hover:bg-[var(--bg-subtle)] hover:text-[var(--ink)]'
+                                                ? 'bg-[#1A1B1D] text-[#FEFFFF]'
+                                                : 'text-[#AAABAD] hover:bg-[#131417] hover:text-[#FEFFFF]'
                                         }`}
                                     >
                                         {item.label}
@@ -84,40 +126,23 @@ export default function DashboardLayout({ title, description, children }: Dashbo
                                 );
                             })}
                         </nav>
-                    </div>
-
-                    <div className="hidden items-center gap-3 md:flex">
-                        {orgList.length > 1 && activeOrg ? (
-                            <label className="sr-only" htmlFor="org-switcher-desktop">
-                                Organisasi aktif
-                            </label>
-                        ) : null}
-                        {orgList.length > 1 && activeOrg ? (
-                            <select
-                                id="org-switcher-desktop"
-                                value={activeOrg.id}
-                                onChange={(e) => handleSwitchOrg(Number(e.target.value))}
-                                className="rv-input max-w-[200px] text-[14px]"
-                            >
-                                {orgList.map((org) => (
-                                    <option key={org.id} value={org.id}>
-                                        {org.nama}
-                                    </option>
-                                ))}
-                            </select>
-                        ) : activeOrg ? (
-                            <span className="max-w-[200px] truncate text-[14px] text-[var(--ink-muted)]">
-                                {activeOrg.nama}
-                            </span>
-                        ) : null}
 
                         <button
                             type="button"
                             onClick={handleLogout}
-                            className="rv-btn-secondary shrink-0 text-[14px]"
+                            className="inline-flex min-h-[40px] shrink-0 items-center rounded-full px-3.5 text-[13px] font-medium text-[#AAABAD] transition-colors hover:bg-[#131417] hover:text-[#FEFFFF] focus-visible:outline-[#DAC6F9]"
                         >
                             Keluar
                         </button>
+
+                        {canManageEvents ? (
+                            <Link
+                                href="/dashboard/buat"
+                                className="rv-btn-primary ml-1 shrink-0 text-[13px]"
+                            >
+                                + Buat Event
+                            </Link>
+                        ) : null}
                     </div>
 
                     <button
@@ -135,7 +160,7 @@ export default function DashboardLayout({ title, description, children }: Dashbo
                 {menuOpen ? (
                     <div
                         id="mobile-nav-panel"
-                        className="border-t border-[var(--line)] bg-[var(--bg)] px-4 py-4 md:hidden"
+                        className="border-t border-[#1E2024] bg-[#0E0F12] px-5 py-4 md:hidden"
                     >
                         <nav aria-label="Navigasi seluler" className="flex flex-col gap-1">
                             {navItems.map((item) => {
@@ -146,10 +171,10 @@ export default function DashboardLayout({ title, description, children }: Dashbo
                                         href={item.href}
                                         onClick={() => setMenuOpen(false)}
                                         aria-current={active ? 'page' : undefined}
-                                        className={`flex min-h-[44px] items-center rounded-[var(--radius-control)] px-3 text-[15px] font-medium ${
+                                        className={`flex min-h-[44px] items-center rounded-[10px] px-3 text-[15px] font-medium ${
                                             active
-                                                ? 'bg-[var(--bg-subtle)] text-[var(--ink)]'
-                                                : 'text-[var(--ink-muted)] hover:bg-[var(--bg-subtle)] hover:text-[var(--ink)]'
+                                                ? 'bg-[#1A1B1D] text-[#FEFFFF]'
+                                                : 'text-[#AAABAD] hover:bg-[#131417] hover:text-[#FEFFFF]'
                                         }`}
                                     >
                                         {item.label}
@@ -162,7 +187,7 @@ export default function DashboardLayout({ title, description, children }: Dashbo
                             <div className="mt-4">
                                 <label
                                     htmlFor="org-switcher-mobile"
-                                    className="mb-1.5 block text-[13px] font-medium text-[var(--ink-muted)]"
+                                    className="mb-1.5 block text-[13px] font-medium text-[#AFB0B2]"
                                 >
                                     Organisasi aktif
                                 </label>
@@ -184,16 +209,25 @@ export default function DashboardLayout({ title, description, children }: Dashbo
                             </div>
                         ) : activeOrg ? (
                             <div className="mt-4">
-                                <p className="text-[13px] font-medium text-[var(--ink-muted)]">
+                                <p className="text-[12px] font-medium tracking-[0.06em] text-[#AAABAD] uppercase">
                                     Organisasi aktif
                                 </p>
-                                <p className="mt-1 truncate text-[14px] text-[var(--ink)]">
-                                    {activeOrg.nama}
+                                <p className="mt-1 truncate text-[14px] text-[#FEFFFF]">
+                                    {activeOrg.nama} &middot; {activeOrg.role_label}
                                 </p>
                             </div>
                         ) : null}
 
-                        <div className="mt-4 border-t border-[var(--line)] pt-4">
+                        <div className="mt-4 flex flex-col gap-2 border-t border-[#1E2024] pt-4">
+                            {canManageEvents ? (
+                                <Link
+                                    href="/dashboard/buat"
+                                    onClick={() => setMenuOpen(false)}
+                                    className="rv-btn-primary w-full"
+                                >
+                                    + Buat Event
+                                </Link>
+                            ) : null}
                             <button
                                 type="button"
                                 onClick={handleLogout}
@@ -206,11 +240,11 @@ export default function DashboardLayout({ title, description, children }: Dashbo
                 ) : null}
             </header>
 
-            <main className="mx-auto w-full max-w-5xl flex-1 px-4 py-8 sm:px-6 sm:py-10">
+            <main className="mx-auto w-full max-w-[1200px] flex-1 px-5 py-9 sm:px-6 sm:py-12">
                 {user && !user.verified ? (
                     <div
                         role="status"
-                        className="mb-6 flex flex-col justify-between gap-3 rounded-[var(--radius-card)] border border-[#F5D08A] bg-[#FFFAEB] px-4 py-3 text-[14px] text-[#7A2E0E] sm:flex-row sm:items-center"
+                        className="rv-alert-warn mb-6 flex flex-col justify-between gap-3 px-4 py-3 text-[14px] sm:flex-row sm:items-center"
                     >
                         <span>
                             Email <strong>{user.email}</strong> belum terverifikasi. Verifikasi
@@ -218,9 +252,9 @@ export default function DashboardLayout({ title, description, children }: Dashbo
                         </span>
                         <Link
                             href="/verifikasi-email"
-                            className="rv-btn-secondary shrink-0 text-[14px]"
+                            className="rv-btn-secondary shrink-0 text-[13px]"
                         >
-                            Verifikasi email
+                            Verifikasi Email
                         </Link>
                     </div>
                 ) : null}
@@ -228,21 +262,24 @@ export default function DashboardLayout({ title, description, children }: Dashbo
                 {status ? (
                     <div
                         role="status"
-                        className="mb-6 rounded-[var(--radius-card)] border border-[#ABEFC6] bg-[var(--success-bg)] px-4 py-3 text-[14px] text-[var(--success)]"
+                        className="mb-6 rounded-[12px] border border-[#A6E8CD]/40 bg-[#A6E8CD]/10 px-4 py-3 text-[14px] text-[#A6E8CD]"
                     >
                         {status}
                     </div>
                 ) : null}
 
-                <div className="mb-8">
-                    <h1 className="text-[28px] font-semibold leading-tight tracking-[-0.02em] text-[var(--ink)] sm:text-[32px]">
-                        {title}
-                    </h1>
-                    {description ? (
-                        <p className="mt-2 max-w-[65ch] text-[15px] leading-relaxed text-[var(--ink-muted)]">
-                            {description}
-                        </p>
-                    ) : null}
+                <div className="mb-8 flex flex-wrap items-end justify-between gap-4">
+                    <div className="min-w-0">
+                        <h1 className="font-[family-name:var(--font-display)] text-[38px] font-normal leading-[1.06] tracking-[-0.015em] text-[#FEFFFF] sm:text-[48px]">
+                            {title}
+                        </h1>
+                        {description ? (
+                            <p className="mt-2 max-w-[65ch] text-[15px] leading-relaxed text-[#AFB0B2]">
+                                {description}
+                            </p>
+                        ) : null}
+                    </div>
+                    {headerRight ? <div className="flex flex-wrap items-center gap-2">{headerRight}</div> : null}
                 </div>
 
                 {children}

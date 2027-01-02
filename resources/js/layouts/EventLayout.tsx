@@ -1,7 +1,5 @@
-import { Link, usePage } from '@inertiajs/react';
-import type { ReactNode } from 'react';
-import type { SharedProps } from '../types';
-import DashboardLayout from './DashboardLayout';
+import { type ReactNode } from 'react';
+import FigCraftEventShell from '../components/events/FigCraftEventShell';
 
 export interface EventSummaryRecord {
     id: number;
@@ -150,125 +148,24 @@ export default function EventLayout({
     description,
     children,
 }: EventLayoutProps) {
-    const page = usePage<SharedProps>();
-    const activeOrg = page.props.org?.active ?? null;
-    const errorFlash = page.props.error ?? null;
-    const canManage = activeOrg?.role === 'pemilik' || activeOrg?.role === 'admin_event';
-    const canReviewParticipants =
-        canManage || activeOrg?.role === 'verifikator';
-
-    const tabs = [
-        { key: 'ringkasan', label: 'Ringkasan', href: `/dashboard/event/${event.id}`, show: true, badge: 0 },
-        {
-            key: 'peserta',
-            label: 'Peserta',
-            href: `/dashboard/event/${event.id}/peserta`,
-            show: canReviewParticipants,
-            badge: pendingVerificationCount ?? 0,
-        },
-        {
-            key: 'wizard',
-            label: 'Wizard',
-            href: `/dashboard/event/${event.id}/buat/1`,
-            show: canManage,
-            badge: 0,
-        },
-        {
-            key: 'tampilan',
-            label: 'Tampilan',
-            href: `/dashboard/event/${event.id}/tampilan`,
-            show: canManage,
-            badge: 0,
-        },
-        {
-            key: 'kategori',
-            label: 'Kategori',
-            href: `/dashboard/event/${event.id}/kategori`,
-            show: canManage,
-            badge: 0,
-        },
-        { key: 'form', label: 'Form', href: `/dashboard/event/${event.id}/form`, show: canManage, badge: 0 },
-        {
-            key: 'konten',
-            label: 'Konten',
-            href: `/dashboard/event/${event.id}/konten`,
-            show: canManage,
-            badge: 0,
-        },
-        {
-            key: 'pengaturan',
-            label: 'Pengaturan',
-            href: `/dashboard/event/${event.id}/pengaturan`,
-            show: canManage,
-            badge: 0,
-        },
-    ].filter((t) => t.show);
-
-    const isLive = event.status === 'terbit' || event.status === 'selesai';
-    const scheme = portalScheme === 'http' ? 'http' : 'https';
-    const portalUrl = `${scheme}://${event.subdomain}.${portalBase}`;
-
     return (
-        <DashboardLayout
-            title={event.judul}
-            description={description ?? `Portal: ${event.subdomain}.${portalBase}`}
+        <FigCraftEventShell
+            event={event}
+            activeNav={activeTab}
+            pendingVerificationCount={pendingVerificationCount}
+            portalBase={portalBase}
+            portalScheme={portalScheme}
         >
-            {errorFlash ? (
-                <div
-                    role="alert"
-                    className="mb-5 rounded-[var(--radius-card)] border border-[#FECDCA] bg-[#FEF3F2] px-4 py-3 text-[14px] text-[#B42318]"
-                >
-                    {errorFlash}
-                </div>
-            ) : null}
-
-            <div className="mb-6 flex flex-col gap-3 border-b border-[var(--line)] pb-4 sm:flex-row sm:items-center sm:justify-between">
-                <nav
-                    aria-label="Navigasi event"
-                    className="flex flex-wrap items-center gap-1"
-                >
-                    {tabs.map((tab) => {
-                        const active = tab.key === activeTab;
-                        return (
-                            <Link
-                                key={tab.key}
-                                href={tab.href}
-                                aria-current={active ? 'page' : undefined}
-                                className={`inline-flex min-h-[44px] items-center rounded-[var(--radius-control)] px-3 text-[14px] font-medium transition-colors ${
-                                    active
-                                        ? 'bg-[var(--bg)] text-[var(--ink)] ring-1 ring-[var(--line)]'
-                                        : 'text-[var(--ink-muted)] hover:bg-[var(--bg)] hover:text-[var(--ink)]'
-                                }`}
-                            >
-                                {tab.label}
-                                {tab.badge > 0 ? (
-                                    <span className="ml-2 inline-flex min-w-[20px] items-center justify-center rounded-full bg-[#FBE180] px-1.5 py-0.5 text-[11px] font-semibold text-[#0C0C0F]">
-                                        {tab.badge}
-                                    </span>
-                                ) : null}
-                            </Link>
-                        );
-                    })}
-                </nav>
-
-                <div className="flex flex-wrap items-center gap-2">
-                    <Link href="/dashboard" className="rv-btn-secondary text-[14px]">
-                        Semua event
-                    </Link>
-                    {isLive ? (
-                        <a
-                            href={portalUrl}
-                            target="_blank"
-                            rel="noreferrer"
-                            className="rv-btn-primary text-[14px]"
-                        >
-                            Buka portal
-                        </a>
-                    ) : null}
-                </div>
+            <div className="mb-7">
+                <h1 className="font-[family-name:var(--font-display)] text-[34px] font-normal leading-[1.08] tracking-[-0.015em] text-[#FEFFFF] sm:text-[42px]">
+                    {event.judul}
+                </h1>
+                <p className="mt-1.5 font-[family-name:var(--font-mono)] text-[13px] text-[#AFB0B2]">
+                    {description ?? `${event.subdomain}.${portalBase}`}
+                </p>
             </div>
 
             {children}
-        </DashboardLayout>
+        </FigCraftEventShell>
     );
 }

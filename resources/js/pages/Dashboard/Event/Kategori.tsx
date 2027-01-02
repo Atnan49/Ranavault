@@ -303,7 +303,7 @@ export default function EventKategori({
                             {Object.keys(catForm.errors).length > 0 ? (
                                 <div
                                     role="alert"
-                                    className="rounded-[var(--radius-control)] border border-[#FECDCA] bg-[#FEF3F2] px-4 py-3 text-[13px] text-[#B42318] sm:col-span-2"
+                                    className="rv-alert-danger px-4 py-3 text-[13px] sm:col-span-2"
                                 >
                                     {Object.values(catForm.errors).join(' ')}
                                 </div>
@@ -563,7 +563,7 @@ export default function EventKategori({
                                         {Object.keys(editCatForm.errors).length > 0 ? (
                                             <div
                                                 role="alert"
-                                                className="rounded-[var(--radius-control)] border border-[#FECDCA] bg-[#FEF3F2] px-4 py-3 text-[13px] text-[#B42318] sm:col-span-2"
+                                                className="rv-alert-danger px-4 py-3 text-[13px] sm:col-span-2"
                                             >
                                                 {Object.values(editCatForm.errors).join(' ')}
                                             </div>
@@ -695,7 +695,7 @@ export default function EventKategori({
                                         {Object.keys(waveForm.errors).length > 0 ? (
                                             <div
                                                 role="alert"
-                                                className="rounded-[var(--radius-control)] border border-[#FECDCA] bg-[#FEF3F2] px-4 py-3 text-[13px] text-[#B42318] sm:col-span-2"
+                                                className="rv-alert-danger px-4 py-3 text-[13px] sm:col-span-2"
                                             >
                                                 {Object.values(waveForm.errors).join(' ')}
                                             </div>

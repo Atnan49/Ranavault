@@ -286,7 +286,7 @@ export default function EventTampilan({
                             {Object.keys(pageErrors).length > 0 ? (
                                 <div
                                     role="alert"
-                                    className="mt-3 rounded-[var(--radius-control)] border border-[#FECDCA] bg-[#FEF3F2] px-4 py-3 text-[13px] text-[#B42318]"
+                                    className="rv-alert-danger mt-3 px-4 py-3 text-[13px]"
                                 >
                                     {Object.values(pageErrors).join(' ')}
                                 </div>

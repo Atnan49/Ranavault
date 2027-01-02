@@ -390,7 +390,7 @@ export default function EventWizard({ step, isNew, eventData }: WizardProps) {
                         {Object.keys(basicsForm.errors).length > 0 ? (
                             <div
                                 role="alert"
-                                className="rounded-[var(--radius-control)] border border-[#FECDCA] bg-[#FEF3F2] px-4 py-3 text-[13px] text-[#B42318]"
+                                className="rv-alert-danger px-4 py-3 text-[13px]"
                             >
                                 {Object.values(basicsForm.errors).join(' ')}
                             </div>
@@ -579,7 +579,7 @@ export default function EventWizard({ step, isNew, eventData }: WizardProps) {
                         {Object.keys(identityForm.errors).length > 0 ? (
                             <div
                                 role="alert"
-                                className="rounded-[var(--radius-control)] border border-[#FECDCA] bg-[#FEF3F2] px-4 py-3 text-[13px] text-[#B42318]"
+                                className="rv-alert-danger px-4 py-3 text-[13px]"
                             >
                                 {Object.values(identityForm.errors).join(' ')}
                             </div>
@@ -880,7 +880,7 @@ export default function EventWizard({ step, isNew, eventData }: WizardProps) {
                         {Object.keys(paymentForm.errors).length > 0 ? (
                             <div
                                 role="alert"
-                                className="rounded-[var(--radius-control)] border border-[#FECDCA] bg-[#FEF3F2] px-4 py-3 text-[13px] text-[#B42318]"
+                                className="rv-alert-danger px-4 py-3 text-[13px]"
                             >
                                 {Object.values(paymentForm.errors).join(' ')}
                             </div>
@@ -927,7 +927,7 @@ export default function EventWizard({ step, isNew, eventData }: WizardProps) {
                             ))}
                         </ul>
 
-                        <div className="rounded-[var(--radius-card)] border border-[#F5D08A] bg-[#FFFAEB] p-4 text-[14px] leading-relaxed text-[#7A2E0E]">
+                        <div className="rv-alert-warn p-4 text-[14px] leading-relaxed">
                             Setelah event diterbitkan, <strong>subdomain ({event.subdomain}.{portalBase}) dan jenis event terkunci permanen</strong>.
                             Tanggal selesai hanya dapat diperpanjang maksimal 30 hari dari tanggal selesai awal. Setelah event selesai dan melewati masa tenggang 30 hari, portal otomatis menjadi arsip baca saja.
                         </div>
@@ -935,7 +935,7 @@ export default function EventWizard({ step, isNew, eventData }: WizardProps) {
                         {!userVerified ? (
                             <div
                                 role="alert"
-                                className="rounded-[var(--radius-card)] border border-[#F5D08A] bg-[#FFFAEB] p-4 text-[14px] text-[#7A2E0E]"
+                                className="rv-alert-warn p-4 text-[14px]"
                             >
                                 Verifikasi email akun Anda terlebih dahulu sebelum menerbitkan event.
                             </div>
@@ -944,7 +944,7 @@ export default function EventWizard({ step, isNew, eventData }: WizardProps) {
                         {Object.keys(pageErrors).length > 0 ? (
                             <div
                                 role="alert"
-                                className="rounded-[var(--radius-card)] border border-[#FECDCA] bg-[#FEF3F2] p-4 text-[14px] text-[#B42318]"
+                                className="rv-alert-danger p-4 text-[14px]"
                             >
                                 <p className="font-medium">Event belum dapat diterbitkan:</p>
                                 <ul className="mt-1 list-disc pl-5">

@@ -186,7 +186,7 @@ export default function EventForm({
                             {Object.keys(form.errors).length > 0 ? (
                                 <div
                                     role="alert"
-                                    className="rounded-[var(--radius-control)] border border-[#FECDCA] bg-[#FEF3F2] px-4 py-3 text-[13px] text-[#B42318] sm:col-span-2"
+                                    className="rv-alert-danger px-4 py-3 text-[13px] sm:col-span-2"
                                 >
                                     {Object.values(form.errors).join(' ')}
                                 </div>
@@ -353,7 +353,7 @@ export default function EventForm({
                                     {Object.keys(editForm.errors).length > 0 ? (
                                         <div
                                             role="alert"
-                                            className="rounded-[var(--radius-control)] border border-[#FECDCA] bg-[#FEF3F2] px-4 py-3 text-[13px] text-[#B42318] sm:col-span-2"
+                                            className="rv-alert-danger px-4 py-3 text-[13px] sm:col-span-2"
                                         >
                                             {Object.values(editForm.errors).join(' ')}
                                         </div>
