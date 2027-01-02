@@ -20,7 +20,10 @@ fn format_size(bytes: i64) -> String {
     }
 }
 
-pub async fn index(Params(subdomain): Params<String>) -> laravel::Result<Response> {
+pub async fn index(
+    session: laravel::session::Session,
+    Params(subdomain): Params<String>,
+) -> laravel::Result<Response> {
     let (event, phase) = resolve_portal_event(&subdomain).await?;
     let (_template_slug, organizer_raw, accent, font, logo_tok, _poster_tok) =
         load_branding_and_tokens(&event).await?;
@@ -94,7 +97,8 @@ pub async fn index(Params(subdomain): Params<String>) -> laravel::Result<Respons
             format!(r#"<img src="{src}" alt="Logo {title}" class="brand-logo">"#)
         })
         .unwrap_or_default();
-    let header_html = render_portal_nav(&organizer, &logo_html, "dokumen", "");
+    let account_link = super::participant_auth::participant_nav_link_html(&session, &event).await?;
+    let header_html = render_portal_nav(&organizer, &logo_html, "dokumen", "", &account_link);
 
     let html = format!(
         r##"<!DOCTYPE html>

@@ -9,7 +9,10 @@ use super::{
 use crate::actions::events::{EventPhase, contrast_text_for_hex};
 use crate::models::{Category, MediaFile, PriceWave};
 
-pub async fn show(Params((subdomain, slug)): Params<(String, String)>) -> laravel::Result<Response> {
+pub async fn show(
+    session: laravel::session::Session,
+    Params((subdomain, slug)): Params<(String, String)>,
+) -> laravel::Result<Response> {
     let (event, phase) = resolve_portal_event(&subdomain).await?;
     let (_template_slug, organizer_raw, accent, font, logo_tok, poster_tok) =
         load_branding_and_tokens(&event).await?;
@@ -174,7 +177,8 @@ pub async fn show(Params((subdomain, slug)): Params<(String, String)>) -> larave
             format!(r#"<img src="{src}" alt="Logo {title}" class="brand-logo">"#)
         })
         .unwrap_or_default();
-    let header_html = render_portal_nav(&organizer, &logo_html, "beranda", "");
+    let account_link = super::participant_auth::participant_nav_link_html(&session, &event).await?;
+    let header_html = render_portal_nav(&organizer, &logo_html, "beranda", "", &account_link);
 
     let html = format!(
         r##"<!DOCTYPE html>

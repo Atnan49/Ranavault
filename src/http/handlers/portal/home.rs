@@ -150,7 +150,10 @@ fn build_section_wrapper(
     )
 }
 
-pub async fn show(Params(subdomain): Params<String>) -> laravel::Result<Response> {
+pub async fn show(
+    session: laravel::session::Session,
+    Params(subdomain): Params<String>,
+) -> laravel::Result<Response> {
     let (event, phase) = resolve_portal_event(&subdomain).await?;
     let (template_slug, organizer_raw, accent, font, logo_tok, poster_tok) =
         load_branding_and_tokens(&event).await?;
@@ -570,7 +573,9 @@ pub async fn show(Params(subdomain): Params<String>) -> laravel::Result<Response
     } else {
         String::new()
     };
-    let header_html = render_portal_nav(&organizer, &logo_html, "beranda", &header_cta);
+    let account_link = super::participant_auth::participant_nav_link_html(&session, &event).await?;
+    let header_html =
+        render_portal_nav(&organizer, &logo_html, "beranda", &header_cta, &account_link);
 
     let html = format!(
         r##"<!DOCTYPE html>

@@ -263,6 +263,28 @@ pub fn routes(route: &mut Router, app_domain: &str, portal_base_domain: &str) {
 
     route.domain(&portal_pattern).group(|route| {
         route.get("/", portal::home::show);
+        route.get("/masuk", portal::participant_auth::show_masuk);
+        route
+            .post("/masuk", portal::participant_auth::login)
+            .middleware(Throttle::per_minute(10).bucket("participant-login"));
+        route
+            .post("/daftar-akun", portal::participant_auth::signup)
+            .middleware(Throttle::per_minute(6).bucket("participant-signup"));
+        route.get("/lupa-sandi-peserta", portal::participant_auth::show_forgot);
+        route
+            .post("/lupa-sandi-peserta", portal::participant_auth::send_reset)
+            .middleware(Throttle::per_minute(5).bucket("participant-reset"));
+        route.get(
+            "/reset-sandi-peserta/{token}",
+            portal::participant_auth::show_reset,
+        );
+        route
+            .post(
+                "/reset-sandi-peserta/{token}",
+                portal::participant_auth::reset,
+            )
+            .middleware(Throttle::per_minute(10).bucket("participant-reset-submit"));
+        route.post("/keluar-peserta", portal::participant_auth::logout);
         route.get("/kategori/{slug}", portal::categories::show);
         route.get("/kategori/{slug}/daftar", portal::daftar::show);
         route
@@ -272,6 +294,12 @@ pub fn routes(route: &mut Router, app_domain: &str, portal_base_domain: &str) {
                 LimitBody::megabytes(18),
             ));
         route.get("/status/{status_token}", portal::status::show);
+        route
+            .post(
+                "/status/{status_token}/aktifkan-akun",
+                portal::status::activate_account,
+            )
+            .middleware(Throttle::per_minute(10).bucket("participant-activate"));
         route
             .post("/status/{status_token}/unggah-bukti", portal::status::upload_proof)
             .middleware((

@@ -1,12 +1,16 @@
 use laravel::http::{Response, StatusCode, UploadedFile, header};
 use laravel::prelude::*;
+use laravel::session::Session;
 use laravel::storage;
 
+use super::participant_auth::{ParticipantResetForm, login_portal_participant};
 use super::{escape_html, format_rupiah, load_branding_and_tokens, resolve_portal_event};
+use crate::actions::categories::validate_whatsapp_group_url;
 use crate::actions::events::EventPhase;
+use crate::actions::participant_auth::{ParticipantAuthError, activate_by_status_token};
 use crate::actions::payments::{PaymentActionError, submit_payment_proof_by_token};
 use crate::actions::registrations::format_wib_timestamp;
-use crate::models::{Category, MediaFile, Payment, Registration, Team};
+use crate::models::{Category, MediaFile, Participant, Payment, Registration, Team};
 
 #[laravel::input]
 #[validate(anyone)]
@@ -28,6 +32,7 @@ fn status_badge_style(status: &str) -> (&'static str, &'static str, &'static str
 }
 
 pub async fn show(
+    _session: Session,
     Params((subdomain, status_token)): Params<(String, String)>,
     request: Request,
 ) -> laravel::Result<Response> {
@@ -125,6 +130,51 @@ pub async fn show(
         r#"<div class="flash-ok" role="status">Bukti transfer diterima. Panitia akan memverifikasi pembayaran Anda.</div>"#
     } else {
         ""
+    };
+
+    let wa_banner_html = if reg.status == "lunas" {
+        category
+            .as_ref()
+            .and_then(|c| c.tautan_grup_wa.as_deref())
+            .filter(|u| validate_whatsapp_group_url(u))
+            .map(|url| {
+                let url_esc = escape_html(url);
+                format!(
+                    r#"<div class="wa-banner"><div><p class="wa-title">Grup WhatsApp Resmi {cat_name}</p><p class="wa-sub">Terbuka otomatis setelah pembayaran disetujui.</p></div><a href="{url_esc}" target="_blank" rel="noopener noreferrer" class="btn-wa">Buka Grup WhatsApp</a></div>"#
+                )
+            })
+            .unwrap_or_default()
+    } else {
+        String::new()
+    };
+
+    let can_activate = if event.mode_akses_peserta == "dengan_akun" && !is_archived {
+        match reg.participant_id {
+            Some(pid) => Participant::first_where(
+                Participant::id.eq(pid) & Participant::event_id.eq(event.id),
+            )
+            .await?
+            .is_some_and(|p| p.password_hash.is_none()),
+            None => false,
+        }
+    } else {
+        false
+    };
+    let activate_card_html = if can_activate {
+        format!(
+            r#"<section class="card activate-card">
+<h2 class="card-title">Aktifkan akun peserta Anda</h2>
+<p class="hint" style="margin-top:0;margin-bottom:14px;">Buat kata sandi agar Anda dapat masuk ke dashboard peserta di /peserta untuk memantau tim, dokumen khusus, dan mengumpulkan karya.</p>
+<form method="post" action="/status/{tok_esc}/aktifkan-akun" class="upload-form" style="margin-top:0;">
+<input type="hidden" name="_token" value="{csrf_esc}">
+<input type="password" name="password" required minlength="8" autocomplete="new-password" placeholder="Kata sandi (minimal 8 karakter)" class="select" style="padding:10px 12px;">
+<input type="password" name="password_confirmation" required minlength="8" autocomplete="new-password" placeholder="Konfirmasi kata sandi" class="select" style="padding:10px 12px;">
+<button type="submit" class="btn-mint">Aktifkan &amp; Masuk Dashboard</button>
+</form>
+</section>"#
+        )
+    } else {
+        String::new()
     };
 
     let main_block = match reg.status.as_str() {
@@ -303,6 +353,11 @@ h1 {{ font-family: var(--font-serif); font-size: clamp(34px, 4.5vw, 52px); line-
 .file-picked {{ color: var(--mint) !important; font-weight: 500; }}
 .btn-mint {{ display: inline-flex; align-items: center; justify-content: center; justify-self: start; min-height: 46px; padding: 0 24px; border-radius: 999px; border: none; background: var(--mint); color: #0C0C0F; font-family: inherit; font-size: 15px; font-weight: 600; text-decoration: none; }}
 .flash-ok {{ border: 1px solid var(--mint); background: rgba(166,232,205,0.1); color: var(--mint); border-radius: 10px; padding: 12px 14px; margin-bottom: 18px; font-size: 14px; }}
+.wa-banner {{ background: var(--accent); color: #0C0C0F; border-radius: 14px; padding: 18px 20px; margin: 18px 0 0; display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; }}
+.wa-title {{ font-family: var(--font-serif); font-size: 24px; line-height: 1.15; margin: 0; color: #0C0C0F; }}
+.wa-sub {{ font-size: 13px; margin: 4px 0 0; color: #262133; }}
+.btn-wa {{ display: inline-flex; align-items: center; justify-content: center; min-height: 44px; padding: 0 18px; border-radius: 999px; background: #0C0C0F; color: #FEFFFF; text-decoration: none; font-size: 14px; font-weight: 600; flex-shrink: 0; }}
+.activate-card {{ margin-top: 20px; }}
 .detail-row {{ display: flex; justify-content: space-between; gap: 12px; padding: 9px 0; border-bottom: 1px solid var(--line); font-size: 14px; }}
 .detail-row span {{ color: var(--muted); }}
 .detail-row strong {{ text-align: right; color: var(--ink); overflow-wrap: anywhere; }}
@@ -331,6 +386,8 @@ h1 {{ font-family: var(--font-serif); font-size: clamp(34px, 4.5vw, 52px); line-
 {flash_html}
 <span class="pill">{badge_label}</span>
 {main_block}
+{wa_banner_html}
+{activate_card_html}
 </section>
 
 <aside>
@@ -458,4 +515,46 @@ pub async fn qris(
         .with_header(header::CONTENT_TYPE, media.mime_type)
         .with_header(header::X_CONTENT_TYPE_OPTIONS, "nosniff")
         .with_header(header::CACHE_CONTROL, "private, max-age=300"))
+}
+
+pub async fn activate_account(
+    session: Session,
+    Params((subdomain, status_token)): Params<(String, String)>,
+    Valid(form): Valid<ParticipantResetForm>,
+) -> laravel::Result<Response> {
+    let (event, phase) = resolve_portal_event(&subdomain).await?;
+    if event.mode_akses_peserta != "dengan_akun" {
+        return Err(laravel::abort(404));
+    }
+    if phase == EventPhase::Archived {
+        return Ok(render_proof_error_html(
+            status_token.trim(),
+            "Event telah selesai dan diarsipkan.",
+            StatusCode::CONFLICT,
+        ));
+    }
+    let tok = status_token.trim();
+    match activate_by_status_token(event.id, tok, &form.password, &form.password_confirmation).await {
+        Ok(participant) => {
+            login_portal_participant(&session, &participant)?;
+            Ok(Response::new("")
+                .with_status(StatusCode::SEE_OTHER)
+                .with_header(header::LOCATION, "/peserta")
+                .with_header(header::CACHE_CONTROL, "private, no-store")
+                .with_header(header::REFERRER_POLICY, "no-referrer"))
+        }
+        Err(ParticipantAuthError::NotFound) => Err(laravel::abort(404)),
+        Err(ParticipantAuthError::Conflict(msg)) => {
+            Ok(render_proof_error_html(tok, &msg, StatusCode::CONFLICT))
+        }
+        Err(ParticipantAuthError::Validation(_, msg)) => Ok(render_proof_error_html(
+            tok,
+            &msg,
+            StatusCode::UNPROCESSABLE_ENTITY,
+        )),
+        Err(ParticipantAuthError::InvalidCredentials | ParticipantAuthError::InvalidToken) => {
+            Err(laravel::abort(400))
+        }
+        Err(ParticipantAuthError::Database(msg)) => Err(laravel::Error::msg(msg)),
+    }
 }

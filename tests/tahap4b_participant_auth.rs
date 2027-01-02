@@ -407,3 +407,294 @@ async fn send_participant_auth_email_and_confirmation_note_work(
     })
     .await
 }
+
+fn cookie_header_from(headers: &laravel::http::HeaderMap) -> String {
+    headers
+        .get_all("set-cookie")
+        .iter()
+        .filter_map(|v| v.to_str().ok())
+        .map(|s| s.split(';').next().unwrap_or(s).trim())
+        .filter(|s| !s.is_empty())
+        .collect::<Vec<_>>()
+        .join("; ")
+}
+
+#[laravel::test]
+async fn portal_masuk_signup_login_logout_and_cross_subdomain_isolation(
+    app: Application,
+) -> laravel::Result<()> {
+    let (_ev_a_id, _ev_b_id) = app
+        .scope(async || {
+            let org = create!(Organization {
+                nama: "Org Iso 4B",
+                slug: "org-iso-4b-http",
+            })
+            .await?;
+            let ev_a = create!(Event {
+                organization_id: org.id,
+                subdomain: "iso4ba",
+                judul: "Iso A Fest",
+                status: "terbit",
+                mode_akses_peserta: "dengan_akun",
+            })
+            .await?;
+            let ev_b = create!(Event {
+                organization_id: org.id,
+                subdomain: "iso4bb",
+                judul: "Iso B Fest",
+                status: "terbit",
+                mode_akses_peserta: "dengan_akun",
+            })
+            .await?;
+            Ok::<_, laravel::Error>((ev_a.id, ev_b.id))
+        })
+        .await?;
+
+    // FigCraft dark tokens & CSRF on GET /masuk.
+    let get_masuk = app
+        .get("/masuk")
+        .header("host", "iso4ba.ranavault.test")
+        .await;
+    get_masuk.assert_ok();
+    let html = get_masuk.text();
+    assert!(html.contains("#090A0C"));
+    assert!(html.contains("#131417"));
+    assert!(html.contains("Instrument Serif"));
+    assert!(html.contains(r#"name="_token""#));
+
+    // Signup on iso4ba -> 303 /peserta.
+    let signup_res = app
+        .post("/daftar-akun")
+        .header("host", "iso4ba.ranavault.test")
+        .form([
+            ("nama", "Raka Iso"),
+            ("email", "rakaiso@kampus.ac.id"),
+            ("password", "Rahasia123"),
+            ("password_confirmation", "Rahasia123"),
+        ])
+        .await;
+    signup_res.assert_status(303);
+    assert_eq!(signup_res.header("location"), Some("/peserta"));
+
+    // Same participant cookie/session on iso4ba IS logged in (redirects to /peserta),
+    // while on iso4bb must NOT be logged in.
+    let cookie = cookie_header_from(signup_res.headers());
+    assert!(!cookie.is_empty(), "signup must set session cookie");
+
+    let a_check = app
+        .get("/masuk")
+        .header("host", "iso4ba.ranavault.test")
+        .header("cookie", &cookie)
+        .await;
+    a_check.assert_status(303);
+    assert_eq!(a_check.header("location"), Some("/peserta"));
+
+    let b_res = app
+        .get("/masuk")
+        .header("host", "iso4bb.ranavault.test")
+        .header("cookie", &cookie)
+        .await;
+    b_res.assert_ok();
+    assert!(b_res.text().contains("Masuk peserta"));
+
+    // Logout -> 303 /masuk.
+    let logout_res = app
+        .post("/keluar-peserta")
+        .header("host", "iso4ba.ranavault.test")
+        .await;
+    logout_res.assert_status(303);
+    assert_eq!(logout_res.header("location"), Some("/masuk"));
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn portal_tanpa_akun_returns_404_on_auth_mutations_and_shows_wa_banner_only_when_lunas(
+    app: Application,
+) -> laravel::Result<()> {
+    let (tok_unpaid, tok_lunas) = app
+        .scope(async || {
+            let org = create!(Organization {
+                nama: "Org Tanpa Akun",
+                slug: "org-tanpa-akun-4b",
+            })
+            .await?;
+            let now = laravel::now().timestamp();
+            let ev = create!(Event {
+                organization_id: org.id,
+                subdomain: "tanpa4b",
+                judul: "Seminar Tanpa Akun",
+                status: "terbit",
+                mode_akses_peserta: "tanpa_akun",
+                tanggal_mulai: Some(wib_date(now - 24.hours())),
+                tanggal_selesai: Some(wib_date(now + (5 * 24).hours())),
+                original_end_date: Some(wib_date(now + (5 * 24).hours())),
+            })
+            .await?;
+            let cat = create!(Category {
+                event_id: ev.id,
+                nama: "Seminar Umum",
+                slug: Some("seminar-umum".to_owned()),
+                jenis: "individu",
+                harga: 25_000,
+                kuota: 10,
+                tautan_grup_wa: Some("https://chat.whatsapp.com/SeminarGrup123".to_owned()),
+            })
+            .await?;
+            let r1 = create!(Registration {
+                event_id: ev.id,
+                category_id: cat.id,
+                idempotency_key: "ta-1",
+                status_token: Some("tok_ta_unpaid_12345678901234567890123".to_owned()),
+                nama: "A",
+                email: "a@test.id",
+                status: "menunggu_bayar",
+                harga_saat_daftar: 25_000,
+                kedaluwarsa_pada: laravel::now() + 24.hours(),
+            })
+            .await?;
+            let r2 = create!(Registration {
+                event_id: ev.id,
+                category_id: cat.id,
+                idempotency_key: "ta-2",
+                status_token: Some("tok_ta_lunas_123456789012345678901234".to_owned()),
+                nama: "B",
+                email: "b@test.id",
+                status: "lunas",
+                harga_saat_daftar: 25_000,
+                kedaluwarsa_pada: laravel::now() + 24.hours(),
+            })
+            .await?;
+            Ok::<_, laravel::Error>((r1.status_token.unwrap(), r2.status_token.unwrap()))
+        })
+        .await?;
+
+    let info = app.get("/masuk").header("host", "tanpa4b.ranavault.test").await;
+    info.assert_ok();
+    assert!(info.text().contains("tanpa akun"));
+
+    app.post("/masuk")
+        .header("host", "tanpa4b.ranavault.test")
+        .form([("email", "a@test.id"), ("password", "Password123")])
+        .await
+        .assert_status(404);
+    app.post("/daftar-akun")
+        .header("host", "tanpa4b.ranavault.test")
+        .form([
+            ("nama", "A"),
+            ("email", "a@test.id"),
+            ("password", "Password123"),
+            ("password_confirmation", "Password123"),
+        ])
+        .await
+        .assert_status(404);
+    app.post(&format!("/status/{tok_unpaid}/aktifkan-akun"))
+        .header("host", "tanpa4b.ranavault.test")
+        .form([("password", "Password123"), ("password_confirmation", "Password123")])
+        .await
+        .assert_status(404);
+
+    // WA link hidden when menunggu_bayar, visible when lunas.
+    let unpaid_html = app
+        .get(&format!("/status/{tok_unpaid}"))
+        .header("host", "tanpa4b.ranavault.test")
+        .await
+        .text();
+    assert!(!unpaid_html.contains("chat.whatsapp.com/SeminarGrup123"));
+
+    let lunas_html = app
+        .get(&format!("/status/{tok_lunas}"))
+        .header("host", "tanpa4b.ranavault.test")
+        .await
+        .text();
+    assert!(lunas_html.contains("https://chat.whatsapp.com/SeminarGrup123"));
+    assert!(lunas_html.contains("Buka Grup WhatsApp"));
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn portal_status_activates_4a_account_and_daftar_prefills_locked_email(
+    app: Application,
+) -> laravel::Result<()> {
+    let status_tok = app
+        .scope(async || {
+            let org = create!(Organization {
+                nama: "Org Flow 4B",
+                slug: "org-flow-4b",
+            })
+            .await?;
+            let now = laravel::now().timestamp();
+            let ev = create!(Event {
+                organization_id: org.id,
+                subdomain: "flow4b",
+                judul: "Flow 4B Fest",
+                status: "terbit",
+                mode_akses_peserta: "dengan_akun",
+                tanggal_mulai: Some(wib_date(now - 24.hours())),
+                tanggal_selesai: Some(wib_date(now + (5 * 24).hours())),
+                original_end_date: Some(wib_date(now + (5 * 24).hours())),
+            })
+            .await?;
+            let cat = create!(Category {
+                event_id: ev.id,
+                nama: "Web App",
+                slug: Some("web-app".to_owned()),
+                jenis: "individu",
+                harga: 0,
+                kuota: 10,
+            })
+            .await?;
+            let pt = create!(Participant {
+                event_id: ev.id,
+                email: "nadia@kampus.ac.id",
+                nama: "Nadia Putri",
+                whatsapp: Some("081234567899".to_owned()),
+                asal_instansi: Some("UGM".to_owned()),
+            })
+            .await?;
+            let reg = create!(Registration {
+                event_id: ev.id,
+                category_id: cat.id,
+                participant_id: Some(pt.id),
+                idempotency_key: "flow-1",
+                status_token: Some("tok_flow4b_12345678901234567890123456".to_owned()),
+                nama: "Nadia Putri",
+                email: "nadia@kampus.ac.id",
+                status: "lunas",
+                harga_saat_daftar: 0,
+                kedaluwarsa_pada: laravel::now() + 24.hours(),
+            })
+            .await?;
+            Ok::<_, laravel::Error>(reg.status_token.unwrap())
+        })
+        .await?;
+
+    let st_html = app
+        .get(&format!("/status/{status_tok}"))
+        .header("host", "flow4b.ranavault.test")
+        .await
+        .text();
+    assert!(st_html.contains(&format!("/status/{status_tok}/aktifkan-akun")));
+
+    let act_res = app
+        .post(&format!("/status/{status_tok}/aktifkan-akun"))
+        .header("host", "flow4b.ranavault.test")
+        .form([("password", "NadiaSandi9"), ("password_confirmation", "NadiaSandi9")])
+        .await;
+    act_res.assert_status(303);
+    assert_eq!(act_res.header("location"), Some("/peserta"));
+
+    let act_cookie = cookie_header_from(act_res.headers());
+    assert!(!act_cookie.is_empty(), "activation must set session cookie");
+    let d_html = app
+        .get("/kategori/web-app/daftar")
+        .header("host", "flow4b.ranavault.test")
+        .header("cookie", &act_cookie)
+        .await
+        .text();
+    assert!(d_html.contains("nadia@kampus.ac.id"));
+    assert!(d_html.contains("readonly"));
+
+    Ok(())
+}

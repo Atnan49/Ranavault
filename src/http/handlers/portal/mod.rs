@@ -3,6 +3,7 @@ pub mod categories;
 pub mod daftar;
 pub mod documents;
 pub mod home;
+pub mod participant_auth;
 pub mod proofs;
 pub mod registrations;
 pub mod reports;
@@ -85,6 +86,7 @@ pub fn render_portal_nav(
     logo_html: &str,
     active: &str,
     cta_html: &str,
+    account_link_html: &str,
 ) -> String {
     let cls = |key: &str| {
         if active == key {
@@ -101,6 +103,7 @@ pub fn render_portal_nav(
 <a href="/" class="{home_cls}">Beranda</a>
 <a href="/dokumen" class="{doc_cls}">Dokumen</a>
 <a href="/pengumuman" class="{ann_cls}">Pengumuman</a>
+{account_link_html}
 {cta_html}
 </nav>
 </div>

@@ -2,8 +2,10 @@ use std::collections::BTreeMap;
 
 use laravel::http::{Response, StatusCode, UploadedFile, header};
 use laravel::prelude::*;
+use laravel::session::Session;
 use serde_json::Value;
 
+use super::participant_auth::current_portal_participant;
 use super::{escape_html, format_rupiah, load_branding_and_tokens, resolve_portal_event};
 use crate::actions::categories::resolve_active_wave;
 use crate::actions::events::EventPhase;
@@ -92,6 +94,7 @@ fn render_daftar_page(
     values: &FormValues,
     errors: &BTreeMap<String, String>,
     general_error: Option<&str>,
+    email_locked: bool,
 ) -> String {
     let portal_base = laravel::config()
         .section::<crate::config::Domains>()
@@ -303,6 +306,12 @@ fn render_daftar_page(
 
     let idem = escape_html(&values.idempotency_key);
     let csrf_esc = escape_html(&laravel::session::csrf_token().unwrap_or_default());
+let email_readonly_attr = if email_locked { "readonly" } else { "" };
+    let email_hint_html = if email_locked {
+        r#"<p class="hint">Email dikunci sesuai akun peserta Anda yang sedang masuk.</p>"#
+    } else {
+        ""
+    };
     let nama_val = escape_html(&values.nama);
     let email_val = escape_html(&values.email);
     let wa_val = escape_html(&values.whatsapp);
@@ -482,7 +491,7 @@ h3 {{ font-size: 16px; font-weight: 600; margin: 0; color: var(--ink); }}
 <div class="field"><label for="nama">Nama lengkap *</label><input id="nama" name="nama" type="text" required maxlength="120" autocomplete="name" value="{nama_val}" class="input">{err_nama}</div>
 <div class="field"><label for="whatsapp">Nomor WhatsApp *</label><input id="whatsapp" name="whatsapp" type="tel" inputmode="tel" required maxlength="32" autocomplete="tel" value="{wa_val}" placeholder="0812xxxxxxxx" class="input">{err_wa}</div>
 </div>
-<div class="field"><label for="email">Email *</label><input id="email" name="email" type="email" required maxlength="255" autocomplete="email" value="{email_val}" placeholder="nama@email.com" class="input">{err_email}</div>
+<div class="field"><label for="email">Email *</label><input id="email" name="email" type="email" required maxlength="255" autocomplete="email" value="{email_val}" placeholder="nama@email.com" {email_readonly_attr} class="input">{email_hint_html}{err_email}</div>
 {team_html}
 <div class="actions">
 <button type="button" class="btn-primary" onclick="goStep(2)">Lanjut ke Pertanyaan</button>
@@ -705,7 +714,10 @@ async fn load_daftar_context(
     Ok((event, phase, organizer_raw, logo_tok, category, active_wave, has_waves, fields))
 }
 
-pub async fn show(Params((subdomain, slug)): Params<(String, String)>) -> laravel::Result<Response> {
+pub async fn show(
+    session: Session,
+    Params((subdomain, slug)): Params<(String, String)>,
+) -> laravel::Result<Response> {
     let (event, phase, organizer_raw, logo_tok, category, active_wave, has_waves, fields) =
         load_daftar_context(&subdomain, &slug).await?;
     let now_ts = laravel::now().timestamp();
@@ -720,9 +732,26 @@ pub async fn show(Params((subdomain, slug)): Params<(String, String)>) -> larave
             .into_response());
     }
 
-    let values = FormValues {
-        idempotency_key: laravel::str::uuid().to_string(),
-        ..FormValues::default()
+    let authed_pt = if event.mode_akses_peserta == "dengan_akun" {
+        current_portal_participant(&session, event.id).await?
+    } else {
+        None
+    };
+    let email_locked = authed_pt.is_some();
+    let values = if let Some(pt) = authed_pt {
+        FormValues {
+            idempotency_key: laravel::str::uuid().to_string(),
+            nama: pt.nama,
+            email: pt.email,
+            whatsapp: pt.whatsapp.unwrap_or_default(),
+            asal_instansi: pt.asal_instansi.unwrap_or_default(),
+            ..FormValues::default()
+        }
+    } else {
+        FormValues {
+            idempotency_key: laravel::str::uuid().to_string(),
+            ..FormValues::default()
+        }
     };
     let html = render_daftar_page(
         &event,
@@ -734,6 +763,7 @@ pub async fn show(Params((subdomain, slug)): Params<(String, String)>) -> larave
         &values,
         &BTreeMap::new(),
         None,
+        email_locked,
     );
     Ok(Response::new(html)
         .with_header(header::CONTENT_TYPE, "text/html; charset=utf-8")
@@ -741,11 +771,19 @@ pub async fn show(Params((subdomain, slug)): Params<(String, String)>) -> larave
 }
 
 pub async fn store(
+    session: Session,
     Params((subdomain, slug)): Params<(String, String)>,
     Valid(form): Valid<PortalRegisterForm>,
 ) -> laravel::Result<Response> {
     let (event, _phase, organizer_raw, logo_tok, category, active_wave, _has_waves, fields) =
         load_daftar_context(&subdomain, &slug).await?;
+    let authed_pt = if event.mode_akses_peserta == "dengan_akun" {
+        current_portal_participant(&session, event.id).await?
+    } else {
+        None
+    };
+    let email_locked = authed_pt.is_some();
+    let authenticated_participant_id = authed_pt.as_ref().map(|p| p.id);
 
     let mut answers_text: BTreeMap<u64, String> = BTreeMap::new();
     let mut answers_multi: BTreeMap<u64, Vec<String>> = BTreeMap::new();
@@ -801,7 +839,10 @@ pub async fn store(
             form.idempotency_key.trim().to_owned()
         },
         nama: form.nama.clone(),
-        email: form.email.clone(),
+        email: authed_pt
+            .as_ref()
+            .map(|p| p.email.clone())
+            .unwrap_or_else(|| form.email.clone()),
         whatsapp: form.whatsapp.clone(),
         asal_instansi: form.asal_instansi.clone(),
         nama_tim: form.nama_tim.clone().unwrap_or_default(),
@@ -846,7 +887,7 @@ pub async fn store(
         persetujuan_wali: values.persetujuan_wali,
         nama_wali: form.nama_wali.clone(),
         ttl_minutes: ttl_hours * 60,
-        authenticated_participant_id: None,
+        authenticated_participant_id,
     };
 
     match reserve_seat_full(input).await {
@@ -875,6 +916,7 @@ pub async fn store(
                 &values,
                 &errs,
                 Some(gen_msg),
+                email_locked,
             );
             Ok(Response::new(html)
                 .with_status(StatusCode::UNPROCESSABLE_ENTITY)
@@ -892,6 +934,7 @@ pub async fn store(
                 &values,
                 &BTreeMap::new(),
                 Some("Kuota kategori ini sudah penuh."),
+                email_locked,
             );
             Ok(Response::new(html)
                 .with_status(StatusCode::CONFLICT)
@@ -908,6 +951,7 @@ pub async fn store(
                 &values,
                 &BTreeMap::new(),
                 Some("Pendaftaran untuk kategori ini sedang ditutup."),
+                email_locked,
             );
             Ok(Response::new(html)
                 .with_status(StatusCode::CONFLICT)
@@ -924,6 +968,7 @@ pub async fn store(
                 &values,
                 &BTreeMap::new(),
                 Some("Kunci formulir sudah dipakai untuk kategori berbeda. Muat ulang halaman."),
+                email_locked,
             );
             Ok(Response::new(html)
                 .with_status(StatusCode::CONFLICT)
