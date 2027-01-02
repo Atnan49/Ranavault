@@ -8,8 +8,8 @@ use app::actions::submissions::{
     upsert_submission_for_participant, validate_external_url,
 };
 use app::models::{
-    Announcement, Category, Event, EventDocument, MediaFile, Organization, Participant, Payment,
-    Registration, Submission,
+    Announcement, Category, Event, EventDocument, MediaFile, Organization, OrganizationMember,
+    Participant, Payment, Registration, Submission, User,
 };
 use laravel::model::create;
 use laravel::storage;
@@ -815,6 +815,164 @@ async fn peserta_karya_hidden_and_returns_409_when_tenggat_karya_is_null_or_past
         .body(b2)
         .await
         .assert_status(409);
+
+    Ok(())
+}
+
+async fn seed_org_member(org_id: u64, email: &str, peran: &str) -> laravel::Result<User> {
+    let user = create!(User {
+        name: peran,
+        email: email,
+        password: "hash",
+    })
+    .await?;
+    create!(OrganizationMember {
+        organization_id: org_id,
+        user_id: user.id,
+        peran: peran,
+    })
+    .await?;
+    Ok(user)
+}
+
+#[laravel::test]
+async fn panitia_wa_group_validation_and_submission_download_rbac(
+    app: Application,
+) -> laravel::Result<()> {
+    let (owner_a, owner_b, admin_a, verif_a, checkin_a, ev_a_id, cat_a_id, reg_id, sub_id, sub_path) =
+        app.scope(async || {
+            let org_a = create!(Organization { nama: "Org Pan A", slug: "org-pan-a-4b" }).await?;
+            let org_b = create!(Organization { nama: "Org Pan B", slug: "org-pan-b-4b" }).await?;
+            let owner_a = seed_org_member(org_a.id, "ownerpana4b@test.id", "pemilik").await?;
+            let admin_a = seed_org_member(org_a.id, "adminpana4b@test.id", "admin_event").await?;
+            let verif_a = seed_org_member(org_a.id, "verifpana4b@test.id", "verifikator").await?;
+            let checkin_a = seed_org_member(org_a.id, "checkinpana4b@test.id", "petugas_check_in").await?;
+            let owner_b = seed_org_member(org_b.id, "ownerpanb4b@test.id", "pemilik").await?;
+
+            let now = laravel::now().timestamp();
+            let ev_a = create!(Event {
+                organization_id: org_a.id,
+                subdomain: "pan4ba",
+                judul: "Pan A Fest",
+                status: "terbit",
+                mode_akses_peserta: "dengan_akun",
+                tanggal_mulai: Some(wib_date(now - 24.hours())),
+                tanggal_selesai: Some(wib_date(now + (10 * 24).hours())),
+                original_end_date: Some(wib_date(now + (10 * 24).hours())),
+            })
+            .await?;
+            let cat_a = create!(Category {
+                event_id: ev_a.id,
+                nama: "UI/UX",
+                slug: Some("ui-ux".to_owned()),
+                jenis: "individu",
+                harga: 50_000,
+                kuota: 10,
+            })
+            .await?;
+            let reg = create!(Registration {
+                event_id: ev_a.id,
+                category_id: cat_a.id,
+                idempotency_key: "pan-sub-1",
+                nama: "Peserta Karya",
+                email: "pkarya@test.id",
+                status: "lunas",
+                harga_saat_daftar: 50_000,
+                kedaluwarsa_pada: laravel::now() + 24.hours(),
+            })
+            .await?;
+            let sub_path = "submissions/pan-karya.pdf".to_owned();
+            storage::put(&sub_path, TINY_PDF).await?;
+            let sub = create!(Submission {
+                registration_id: reg.id,
+                event_id: ev_a.id,
+                category_id: cat_a.id,
+                judul: "Karya Panitia Check",
+                berkas_path: Some(sub_path.clone()),
+                berkas_nama_asli: Some("karya-final.pdf".to_owned()),
+                berkas_mime: Some("application/pdf".to_owned()),
+                berkas_ukuran: Some(TINY_PDF.len() as i64),
+                dikumpulkan_pada: Some(laravel::now()),
+            })
+            .await?;
+
+            Ok::<_, laravel::Error>((owner_a, owner_b, admin_a, verif_a, checkin_a, ev_a.id, cat_a.id, reg.id, sub.id, sub_path))
+        })
+        .await?;
+
+    // Invalid WA group link rejected with 422.
+    app.put(&format!("/dashboard/event/{ev_a_id}/kategori/{cat_a_id}"))
+        .acting_as(&admin_a)
+        .header("host", "ranavault.test")
+        .json(json!({
+            "nama": "UI/UX",
+            "jenis": "perorangan",
+            "anggota_min": 1,
+            "anggota_maks": 1,
+            "harga": 50000,
+            "kuota": 10,
+            "tautan_grup_wa": "javascript:alert(1)"
+        }))
+        .await
+        .assert_status(422);
+
+    // Valid WA group link saved.
+    app.put(&format!("/dashboard/event/{ev_a_id}/kategori/{cat_a_id}"))
+        .acting_as(&admin_a)
+        .header("host", "ranavault.test")
+        .header("x-inertia", "true")
+        .json(json!({
+            "nama": "UI/UX",
+            "jenis": "perorangan",
+            "anggota_min": 1,
+            "anggota_maks": 1,
+            "harga": 50000,
+            "kuota": 10,
+            "tautan_grup_wa": "https://chat.whatsapp.com/ValidGroup4B"
+        }))
+        .await
+        .assert_status(303);
+
+    app.scope(async || {
+        let updated = Category::find_or_fail(cat_a_id).await?;
+        assert_eq!(
+            updated.tautan_grup_wa.as_deref(),
+            Some("https://chat.whatsapp.com/ValidGroup4B")
+        );
+        Ok::<_, laravel::Error>(())
+    })
+    .await?;
+
+    // RBAC on private submission download.
+    for reviewer in [&owner_a, &admin_a, &verif_a] {
+        let res = app
+            .get(&format!("/dashboard/event/{ev_a_id}/peserta/{reg_id}/karya/{sub_id}"))
+            .acting_as(reviewer)
+            .header("host", "ranavault.test")
+            .await;
+        res.assert_ok();
+        assert_eq!(res.header("x-content-type-options"), Some("nosniff"));
+        assert!(res.header("cache-control").unwrap_or("").contains("no-store"));
+        assert!(res.header("content-disposition").unwrap_or("").starts_with("attachment;"));
+    }
+
+    app.get(&format!("/dashboard/event/{ev_a_id}/peserta/{reg_id}/karya/{sub_id}"))
+        .acting_as(&checkin_a)
+        .header("host", "ranavault.test")
+        .await
+        .assert_status(403);
+
+    app.get(&format!("/dashboard/event/{ev_a_id}/peserta/{reg_id}/karya/{sub_id}"))
+        .acting_as(&owner_b)
+        .header("host", "ranavault.test")
+        .await
+        .assert_status(404);
+
+    app.scope(async || {
+        let _ = storage::delete(&sub_path).await;
+        Ok::<_, laravel::Error>(())
+    })
+    .await?;
 
     Ok(())
 }

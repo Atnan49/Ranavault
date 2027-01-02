@@ -8,6 +8,7 @@ import type {
     PaymentRecord,
     PrivateFileRecord,
     SharedProps,
+    SubmissionRecord,
     TeamMemberRecord,
 } from '../../../types';
 
@@ -37,6 +38,7 @@ interface PesertaDetailProps {
     answers: AnswerRecord[];
     files: PrivateFileRecord[];
     payments: PaymentRecord[];
+    submission?: SubmissionRecord | null;
     history: HistoryRecord[];
     canVerify: boolean;
     canCancel: boolean;
@@ -83,6 +85,7 @@ export default function PesertaDetail({
     answers,
     files,
     payments,
+    submission,
     history,
     canVerify,
     canCancel,
@@ -353,6 +356,73 @@ export default function PesertaDetail({
                                 </ul>
                             )}
                         </section>
+
+                        {submission ? (
+                            <section className="rounded-[14px] border border-[#1E2024] bg-[#131417] p-5">
+                                <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                                    <h2
+                                        className="text-[24px] font-normal text-[#FEFFFF]"
+                                        style={{ fontFamily: 'var(--font-display)' }}
+                                    >
+                                        Karya Peserta
+                                    </h2>
+                                    {submission.dikunci_pada_wib ? (
+                                        <span className="rounded-full bg-[#262830] px-3 py-1 text-[12px] font-semibold text-[#FBE180]">
+                                            Terkunci
+                                        </span>
+                                    ) : null}
+                                </div>
+                                <p className="text-[16px] font-medium text-[#FEFFFF]">
+                                    {submission.judul}
+                                </p>
+                                {submission.deskripsi ? (
+                                    <p className="mt-1.5 whitespace-pre-wrap text-[14px] text-[#AFB0B2]">
+                                        {submission.deskripsi}
+                                    </p>
+                                ) : null}
+                                {submission.dikumpulkan_pada_wib ? (
+                                    <p
+                                        className="mt-2 text-[12px] text-[#AFB0B2]"
+                                        style={{ fontFamily: 'var(--font-mono)' }}
+                                    >
+                                        Dikumpulkan: {submission.dikumpulkan_pada_wib}
+                                    </p>
+                                ) : null}
+                                {submission.tautan_eksternal ? (
+                                    <p className="mt-3 break-all text-[14px]">
+                                        <a
+                                            href={submission.tautan_eksternal}
+                                            target="_blank"
+                                            rel="noopener noreferrer"
+                                            className="text-[#DAC6F9] underline underline-offset-4 hover:text-[#FEFFFF]"
+                                        >
+                                            {submission.tautan_eksternal}
+                                        </a>
+                                    </p>
+                                ) : null}
+                                {submission.has_file ? (
+                                    <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-[10px] border border-[#1E2024] bg-[#090A0C] px-4 py-3">
+                                        <div className="min-w-0">
+                                            <p className="truncate text-[13px] font-medium text-[#FEFFFF]">
+                                                {submission.original_name ?? 'berkas-karya'}
+                                            </p>
+                                            <p
+                                                className="truncate text-[12px] text-[#A6E8CD]"
+                                                style={{ fontFamily: 'var(--font-mono)' }}
+                                            >
+                                                {formatBytes(submission.size_bytes)} &middot; Tersimpan privat
+                                            </p>
+                                        </div>
+                                        <a
+                                            href={`/dashboard/event/${event.id}/peserta/${registration.id}/karya/${submission.id}`}
+                                            className="inline-flex min-h-[44px] shrink-0 items-center rounded-full border border-[#262830] bg-[#131417] px-4 text-[13px] font-medium text-[#FEFFFF] hover:border-[#3E414C] focus-visible:outline-[#DAC6F9]"
+                                        >
+                                            Unduh Berkas Karya
+                                        </a>
+                                    </div>
+                                ) : null}
+                            </section>
+                        ) : null}
 
                         <section className="rounded-[14px] border border-[#1E2024] bg-[#131417] p-5">
                             <h2

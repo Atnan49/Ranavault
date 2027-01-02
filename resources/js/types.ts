@@ -94,3 +94,16 @@ export interface HistoryRecord {
     ringkasan: string;
     created_at_wib: string;
 }
+
+export interface SubmissionRecord {
+    id: number;
+    judul: string;
+    deskripsi: string | null;
+    tautan_eksternal: string | null;
+    has_file: boolean;
+    original_name: string | null;
+    mime_type: string | null;
+    size_bytes: number;
+    dikumpulkan_pada_wib: string | null;
+    dikunci_pada_wib: string | null;
+}

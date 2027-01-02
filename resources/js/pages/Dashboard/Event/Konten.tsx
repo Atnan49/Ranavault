@@ -11,6 +11,8 @@ interface KontenProps {
     documents: DocumentRecord[];
     announcements: AnnouncementRecord[];
     recipientCount: number;
+    recipientCountUmum?: number;
+    recipientCountPeserta?: number;
     portalBase: string;
     portalScheme?: string;
 }
@@ -26,9 +28,14 @@ export default function EventKonten({
     documents,
     announcements,
     recipientCount,
+    recipientCountUmum,
+    recipientCountPeserta,
     portalBase,
     portalScheme,
 }: KontenProps) {
+    const isTanpaAkun = event.mode_akses_peserta === 'tanpa_akun';
+    const countUmum = recipientCountUmum ?? recipientCount;
+    const countPeserta = recipientCountPeserta ?? recipientCount;
     const isReadOnly = event.status === 'selesai' || event.status === 'diblokir';
     const [editingAnnId, setEditingAnnId] = useState<number | null>(null);
     const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -158,11 +165,16 @@ export default function EventKonten({
                                         id="doc-akses"
                                         value={docForm.data.akses}
                                         onChange={(e) => docForm.setData('akses', e.target.value)}
-                                        className="rv-input"
+                                        className="rv-input text-[16px]"
                                     >
                                         <option value="umum">Umum (tampil di portal)</option>
                                         <option value="peserta">Khusus peserta (privat)</option>
                                     </select>
+                                    {isTanpaAkun && docForm.data.akses === 'peserta' ? (
+                                        <p className="mt-1 text-[12px] text-[var(--ink-muted)]">
+                                            Dokumen khusus peserta hanya dapat diunduh jika mode akses peserta diatur ke Dengan akun.
+                                        </p>
+                                    ) : null}
                                 </div>
                                 <div>
                                     <label htmlFor="doc-file" className="rv-label">Berkas (maks. 10 MB)</label>
@@ -263,8 +275,15 @@ export default function EventKonten({
                             Pengumuman resmi
                         </h2>
                         <p className="mt-1 text-[14px] text-[var(--ink-muted)]">
-                            Saat ini ada {recipientCount} email peserta aktif yang dapat menerima pemberitahuan.
+                            {annForm.data.akses === 'peserta'
+                                ? `Pengumuman khusus peserta akan dikirim ke ${countPeserta} email peserta berstatus lunas.`
+                                : `Saat ini ada ${countUmum} email peserta aktif yang dapat menerima pemberitahuan umum.`}
                         </p>
+                        {isTanpaAkun && annForm.data.akses === 'peserta' ? (
+                            <p className="mt-1 text-[13px] text-[var(--ink-muted)]">
+                                Catatan: tab pengumuman khusus peserta di dashboard peserta hanya aktif jika mode akses event adalah Dengan akun.
+                            </p>
+                        ) : null}
 
                         {!isReadOnly ? (
                             <form onSubmit={submitAnn} className="mt-4 grid gap-4 sm:grid-cols-2">

@@ -93,6 +93,10 @@ pub fn routes(route: &mut Router, app_domain: &str, portal_base_domain: &str) {
                             "/dashboard/event/{event_id}/peserta/{reg_id}/bukti/{payment_id}",
                             event_participants::download_payment_proof,
                         );
+                        route.get(
+                            "/dashboard/event/{event_id}/peserta/{reg_id}/karya/{submission_id}",
+                            event_participants::download_submission_file,
+                        );
                     });
 
                     route.middleware(require_event_manager).group(|route| {

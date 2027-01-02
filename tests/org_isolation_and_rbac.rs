@@ -387,7 +387,6 @@ async fn tahap2_routes_return_404_on_event_subdomain(app: Application) -> larave
     app::testing::create_test_event("arkadia", "Arkadia Fest", "terbit").await?;
 
     for path in [
-        "/masuk",
         "/lupa-sandi",
         "/reset-sandi/tok",
         "/verifikasi-email",
@@ -401,6 +400,15 @@ async fn tahap2_routes_return_404_on_event_subdomain(app: Application) -> larave
             .await
             .assert_not_found();
     }
+
+    // Tahap 4B: /masuk on event subdomain is the isolated participant portal page, not organizer Auth/Masuk.
+    let portal_masuk = app
+        .get("/masuk")
+        .header("host", "arkadia.ranavault.test")
+        .await;
+    portal_masuk.assert_ok();
+    assert!(!portal_masuk.text().contains("Auth\\/Masuk"));
+    assert!(portal_masuk.text().contains("Pendaftaran tanpa akun"));
 
     Ok(())
 }

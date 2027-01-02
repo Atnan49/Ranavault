@@ -84,8 +84,12 @@ pub async fn konten_page(Params(event_id): Params<u64>) -> laravel::Result<Page>
     let documents = load_documents_json(event.id, active.id).await?;
     let announcements =
         crate::http::handlers::event_announcements::load_announcements_json(event.id).await?;
-    let recipient_count =
-        crate::actions::announcements::count_announcement_recipients(event.id).await?;
+    let recipient_count_umum =
+        crate::actions::announcements::count_announcement_recipients_for_akses(event.id, "umum")
+            .await?;
+    let recipient_count_peserta =
+        crate::actions::announcements::count_announcement_recipients_for_akses(event.id, "peserta")
+            .await?;
     let portal_base = laravel::config()
         .section::<crate::config::Domains>()
         .portal_base_domain();
@@ -101,10 +105,13 @@ pub async fn konten_page(Params(event_id): Params<u64>) -> laravel::Result<Page>
                 "subdomain": event.subdomain,
                 "status": event.status,
                 "phase": phase.as_str(),
+                "mode_akses_peserta": event.mode_akses_peserta,
             }),
             "documents" => documents,
             "announcements" => announcements,
-            "recipientCount" => recipient_count,
+            "recipientCount" => recipient_count_umum,
+            "recipientCountUmum" => recipient_count_umum,
+            "recipientCountPeserta" => recipient_count_peserta,
             "portalBase" => portal_base,
             "portalScheme" => portal_scheme,
         },

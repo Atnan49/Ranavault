@@ -60,6 +60,7 @@ export interface CategoryRecord {
     tutup_pada?: string | null;
     tenggat_karya?: string | null;
     bobot_penilaian?: Array<{ kriteria: string; persen: number }> | null;
+    tautan_grup_wa?: string | null;
     image_token?: string | null;
     diarsipkan_pada: string | null;
     waves: PriceWaveRecord[];

@@ -14,7 +14,10 @@ use crate::actions::payments::{
 };
 use crate::actions::registrations::format_wib_timestamp;
 use crate::http::middleware::current_active_org;
-use crate::models::{Category, OrgRole, Payment, Registration, RegistrationAnswer, Team, TeamMember, User};
+use crate::models::{
+    Category, OrgRole, Payment, Registration, RegistrationAnswer, Submission, Team, TeamMember,
+    User,
+};
 
 const PAGE_SIZE: i64 = 20;
 
@@ -424,6 +427,25 @@ pub async fn show(Params((event_id, reg_id)): Params<(u64, u64)>) -> laravel::Re
     }
 
     let pending_count = count_pending_verifications(event.id).await?;
+    let submission = Submission::first_where(
+        Submission::registration_id.eq(reg.id) & Submission::event_id.eq(event.id),
+    )
+    .await?
+    .map(|s| {
+        let has_file = s.berkas_path.as_deref().is_some_and(|p| !p.is_empty());
+        json!({
+            "id": s.id,
+            "judul": s.judul,
+            "deskripsi": s.deskripsi,
+            "tautan_eksternal": s.tautan_eksternal,
+            "has_file": has_file,
+            "original_name": s.berkas_nama_asli,
+            "mime_type": s.berkas_mime,
+            "size_bytes": s.berkas_ukuran.unwrap_or(0),
+            "dikumpulkan_pada_wib": s.dikumpulkan_pada.map(format_wib_timestamp),
+            "dikunci_pada_wib": s.dikunci_pada.map(format_wib_timestamp),
+        })
+    });
     let portal_base = laravel::config()
         .section::<crate::config::Domains>()
         .portal_base_domain();
@@ -477,6 +499,7 @@ pub async fn show(Params((event_id, reg_id)): Params<(u64, u64)>) -> laravel::Re
             "answers" => answers_json,
             "files" => files_json,
             "payments" => payments_json,
+            "submission" => submission,
             "history" => history_json,
             "canVerify" => can_verify,
             "canCancel" => can_cancel,
@@ -636,4 +659,51 @@ pub async fn download_payment_proof(
         .with_header(header::X_CONTENT_TYPE_OPTIONS, "nosniff")
         .with_header(header::CONTENT_DISPOSITION, disposition)
         .with_header(header::CACHE_CONTROL, "private, no-store"))
+}
+
+pub async fn download_submission_file(
+    Params((event_id, reg_id, submission_id)): Params<(u64, u64, u64)>,
+) -> laravel::Result<Response> {
+    let active = current_active_org()?;
+    let event = load_org_event(active.id, event_id)
+        .await
+        .map_err(|_| laravel::abort(404))?;
+    let reg = Registration::first_where(
+        Registration::id.eq(reg_id) & Registration::event_id.eq(event.id),
+    )
+    .await?
+    .or_abort(404)?;
+    let sub = Submission::first_where(
+        Submission::id.eq(submission_id)
+            & Submission::registration_id.eq(reg.id)
+            & Submission::event_id.eq(event.id),
+    )
+    .await?
+    .or_abort(404)?;
+
+    let path = sub.berkas_path.or_abort(404)?;
+    if path.trim().is_empty() {
+        return Err(laravel::abort(404));
+    }
+    let mime = sub
+        .berkas_mime
+        .unwrap_or_else(|| "application/octet-stream".to_owned());
+    let orig = sub.berkas_nama_asli.unwrap_or_else(|| "karya".to_owned());
+    let bytes = match storage::get(&path).await {
+        Ok(b) => b,
+        Err(_) => return Err(laravel::abort(404)),
+    };
+    let stem = sanitize_file_stem(&orig);
+    let ext = ext_for_mime(&mime);
+    let filename = format!("{stem}.{ext}");
+
+    Ok(Response::new(bytes.to_vec())
+        .with_header(header::CONTENT_TYPE, mime)
+        .with_header(header::X_CONTENT_TYPE_OPTIONS, "nosniff")
+        .with_header(
+            header::CONTENT_DISPOSITION,
+            format!("attachment; filename=\"{filename}\""),
+        )
+        .with_header(header::CACHE_CONTROL, "private, no-store")
+        .with_header(header::REFERRER_POLICY, "no-referrer"))
 }

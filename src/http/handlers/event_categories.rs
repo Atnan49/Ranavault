@@ -156,6 +156,7 @@ pub async fn index(Params(event_id): Params<u64>) -> laravel::Result<Page> {
             "tutup_pada": c.tutup_pada.map(|t| t.to_string()),
             "tenggat_karya": c.tenggat_karya.map(|t| t.to_string()),
             "bobot_penilaian": c.bobot_penilaian,
+            "tautan_grup_wa": c.tautan_grup_wa,
             "image_token": image_token,
             "diarsipkan_pada": c.diarsipkan_pada.map(|t| t.to_string()),
             "waves": wave_items,
@@ -177,6 +178,7 @@ pub async fn index(Params(event_id): Params<u64>) -> laravel::Result<Page> {
                 "status": event.status,
                 "phase": phase.as_str(),
                 "jenis": event.jenis,
+                "mode_akses_peserta": event.mode_akses_peserta,
                 "tanggal_selesai": event.tanggal_selesai.map(|d| d.to_string()),
             }),
             "branding" => branding.map(|b| json!({

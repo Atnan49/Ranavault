@@ -59,6 +59,7 @@ export default function EventKategori({
         buka_pada: '',
         tutup_pada: '',
         tenggat_karya: '',
+        tautan_grup_wa: '',
         bobot_penilaian: [] as Array<{ kriteria: string; persen: number }>,
     });
 
@@ -95,6 +96,7 @@ export default function EventKategori({
             buka_pada: toLocalDatetimeValue(cat.buka_pada),
             tutup_pada: toLocalDatetimeValue(cat.tutup_pada),
             tenggat_karya: toLocalDatetimeValue(cat.tenggat_karya),
+            tautan_grup_wa: cat.tautan_grup_wa ?? '',
             bobot_penilaian: rows,
         });
     };
@@ -468,6 +470,23 @@ export default function EventKategori({
                                                 value={editCatForm.data.tenggat_karya}
                                                 onChange={(e) => editCatForm.setData('tenggat_karya', e.target.value)}
                                                 className="rv-input"
+                                            />
+                                            {event.mode_akses_peserta === 'tanpa_akun' ? (
+                                                <p className="mt-1 text-[12px] text-[var(--ink-muted)]">
+                                                    Catatan: pengumpulan karya hanya aktif jika mode akses peserta diatur ke Dengan akun.
+                                                </p>
+                                            ) : null}
+                                        </div>
+                                        <div>
+                                            <label htmlFor={`ec-wa-${cat.id}`} className="rv-label">Tautan grup WhatsApp (opsional)</label>
+                                            <input
+                                                id={`ec-wa-${cat.id}`}
+                                                type="url"
+                                                maxLength={512}
+                                                placeholder="https://chat.whatsapp.com/..."
+                                                value={editCatForm.data.tautan_grup_wa}
+                                                onChange={(e) => editCatForm.setData('tautan_grup_wa', e.target.value)}
+                                                className="rv-input text-[16px]"
                                             />
                                         </div>
                                         <div>
