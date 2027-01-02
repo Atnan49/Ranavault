@@ -3,6 +3,7 @@ use laravel::prelude::*;
 use laravel::storage;
 
 use super::{escape_html, format_rupiah, load_branding_and_tokens, resolve_portal_event};
+use crate::actions::events::EventPhase;
 use crate::actions::payments::{PaymentActionError, submit_payment_proof_by_token};
 use crate::actions::registrations::format_wib_timestamp;
 use crate::models::{Category, MediaFile, Payment, Registration, Team};
@@ -30,7 +31,7 @@ pub async fn show(
     Params((subdomain, status_token)): Params<(String, String)>,
     request: Request,
 ) -> laravel::Result<Response> {
-    let (event, _phase) = resolve_portal_event(&subdomain).await?;
+    let (event, phase) = resolve_portal_event(&subdomain).await?;
     let tok = status_token.trim();
     if tok.is_empty() {
         return Err(laravel::abort(404));
@@ -103,6 +104,9 @@ pub async fn show(
         });
 
     let (badge_label, badge_bg, badge_fg) = status_badge_style(&reg.status);
+    let csrf_esc = escape_html(&laravel::session::csrf_token().unwrap_or_default());
+    let is_past_deadline = laravel::now().timestamp() >= reg.kedaluwarsa_pada;
+    let is_archived = phase == EventPhase::Archived;
     let host_label = escape_html(&format!("{}.{portal_base}/status/{tok}", event.subdomain));
     let total_amount = reg.harga_saat_daftar + reg.kode_unik;
     let total_str = format_rupiah(total_amount);
@@ -119,6 +123,15 @@ pub async fn show(
     };
 
     let main_block = match reg.status.as_str() {
+        "menunggu_bayar" if is_archived => {
+            r#"<h1>Event telah berakhir.</h1>
+<p class="lead">Event ini sudah ditutup dan diarsipkan sehingga tidak lagi menerima bukti pembayaran.</p>"#
+                .to_owned()
+        }
+        "menunggu_bayar" if is_past_deadline => format!(
+            r#"<h1>Batas waktu pembayaran berakhir.</h1>
+<p class="lead">Tenggat tahan kuota ({deadline_str}) telah berakhir sehingga pendaftaran ini tidak lagi menerima bukti pembayaran.</p>"#
+        ),
         "menunggu_bayar" => {
             let bank_line = match (
                 event.bank_nama.as_deref(),
@@ -167,6 +180,7 @@ pub async fn show(
 {qris_html}
 </div>
 <form method="post" action="/status/{tok_esc}/unggah-bukti" enctype="multipart/form-data" class="upload-form">
+<input type="hidden" name="_token" value="{csrf_esc}">
 <div class="field-inline">
 <label for="metode" class="label">Metode pembayaran</label>
 <select id="metode" name="metode" class="select">
@@ -361,6 +375,19 @@ window.showFile = function(input) {{
         .with_header(header::REFERRER_POLICY, "no-referrer"))
 }
 
+fn render_proof_error_html(tok: &str, msg: &str, status: StatusCode) -> Response {
+    let tok_esc = escape_html(tok);
+    let msg_esc = escape_html(msg);
+    let html = format!(
+        r#"<!DOCTYPE html><html lang="id"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="referrer" content="no-referrer"><title>Gagal mengunggah bukti</title><style>body{{margin:0;background:#090A0C;color:#FEFFFF;font-family:Inter,system-ui,sans-serif;display:grid;place-items:center;min-height:100dvh;padding:20px}}.card{{max-width:480px;background:#131417;border:1px solid #6E252C;border-radius:12px;padding:28px}}h1{{font-size:22px;margin:0 0 10px;color:#FCA5A5}}p{{color:#AFB0B2;line-height:1.5;margin:0 0 20px}}a{{display:inline-flex;align-items:center;min-height:44px;padding:0 20px;border-radius:999px;background:#FDFDFD;color:#0C0C0F;text-decoration:none;font-weight:600}}</style></head><body><main class="card"><h1>Gagal mengunggah bukti</h1><p>{msg_esc}</p><a href="/status/{tok_esc}">Kembali ke halaman status</a></main></body></html>"#
+    );
+    Response::new(html)
+        .with_status(status)
+        .with_header(header::CONTENT_TYPE, "text/html; charset=utf-8")
+        .with_header(header::CACHE_CONTROL, "private, no-store")
+        .with_header(header::REFERRER_POLICY, "no-referrer")
+}
+
 pub async fn upload_proof(
     Params((subdomain, status_token)): Params<(String, String)>,
     Valid(form): Valid<ProofUploadForm>,
@@ -368,8 +395,11 @@ pub async fn upload_proof(
     let (event, _phase) = resolve_portal_event(&subdomain).await?;
     let tok = status_token.trim();
     let Some(file) = form.bukti_transfer else {
-        return Ok(Response::new("Berkas bukti transfer wajib dipilih.")
-            .with_status(StatusCode::UNPROCESSABLE_ENTITY));
+        return Ok(render_proof_error_html(
+            tok,
+            "Berkas bukti transfer wajib dipilih.",
+            StatusCode::UNPROCESSABLE_ENTITY,
+        ));
     };
     let bytes = file
         .bytes()
@@ -380,14 +410,18 @@ pub async fn upload_proof(
     match submit_payment_proof_by_token(event.id, tok, metode, &bytes).await {
         Ok(_) => Ok(Response::new("")
             .with_status(StatusCode::SEE_OTHER)
-            .with_header(header::LOCATION, format!("/status/{tok}?terkirim=1"))),
+            .with_header(header::LOCATION, format!("/status/{tok}?terkirim=1"))
+            .with_header(header::CACHE_CONTROL, "private, no-store")
+            .with_header(header::REFERRER_POLICY, "no-referrer")),
         Err(PaymentActionError::NotFound) => Err(laravel::abort(404)),
         Err(PaymentActionError::Conflict(msg)) => {
-            Ok(Response::new(msg).with_status(StatusCode::CONFLICT))
+            Ok(render_proof_error_html(tok, &msg, StatusCode::CONFLICT))
         }
-        Err(PaymentActionError::Validation(_, msg)) => {
-            Ok(Response::new(msg).with_status(StatusCode::UNPROCESSABLE_ENTITY))
-        }
+        Err(PaymentActionError::Validation(_, msg)) => Ok(render_proof_error_html(
+            tok,
+            &msg,
+            StatusCode::UNPROCESSABLE_ENTITY,
+        )),
         Err(PaymentActionError::Database(msg)) => Err(laravel::Error::msg(msg)),
     }
 }

@@ -55,8 +55,9 @@ pub async fn store(
     };
 
     let now = laravel::now();
+    let rand_part = laravel::str::random(8);
     let storage_path = format!(
-        "proofs/event-{}/reg-{}-{}.{ext}",
+        "proofs/event-{}/reg-{}-{}-{rand_part}.{ext}",
         event.id,
         registration.id,
         now.timestamp().as_millisecond()

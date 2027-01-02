@@ -194,6 +194,9 @@ async fn portal_daftar_renders_3_step_figcraft_form_and_submits_team_with_privat
     assert!(form_html.contains("03 Konfirmasi"));
     assert!(form_html.contains("KTM seluruh anggota"));
     assert!(form_html.contains("name=\"idempotency_key\""));
+    assert!(form_html.contains("name=\"_token\""), "daftar form must include CSRF _token");
+    assert!(form_html.contains("novalidate"), "wizard form must set novalidate so hidden required fields do not block submit");
+    assert!(form_html.contains("nextMemberIdx"), "addMember must use monotonic index counter");
     assert!(!form_html.contains(&format!("answers[{sys_field_id}]")));
 
     let choice_name = format!("answers[{choice_field_id}]");
@@ -235,6 +238,7 @@ async fn portal_daftar_renders_3_step_figcraft_form_and_submits_team_with_privat
     assert_eq!(status_res.header("referrer-policy"), Some("no-referrer"));
     let st_html = status_res.text();
     assert!(st_html.contains("1234567890"));
+    assert!(st_html.contains("name=\"_token\""), "status proof upload form must include CSRF _token");
     assert!(st_html.contains(&format!("{loc}/qris")));
     assert!(st_html.contains(&format!("{loc}/unggah-bukti")));
     assert!(!st_html.contains("<script>alert(1)</script>"));
@@ -365,6 +369,84 @@ async fn portal_status_qris_and_proof_upload_enforce_token_isolation_and_minor_v
         Ok::<_, laravel::Error>(())
     })
     .await?;
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn portal_status_hides_upload_after_expiry_and_returns_safe_html_error_on_bad_proof(
+    app: Application,
+) -> laravel::Result<()> {
+    let tok_exp = app
+        .scope(async || {
+            let org = create!(Organization {
+                nama: "Org Exp Status",
+                slug: "org-exp-status-4a",
+            })
+            .await?;
+            let now = laravel::now().timestamp();
+            let ev = create!(Event {
+                organization_id: org.id,
+                subdomain: "expst4a",
+                judul: "Exp Status Fest",
+                status: "terbit",
+                tanggal_mulai: Some(wib_date(now - 24.hours())),
+                tanggal_selesai: Some(wib_date(now + (5 * 24).hours())),
+                original_end_date: Some(wib_date(now + (5 * 24).hours())),
+            })
+            .await?;
+            let cat = create!(Category {
+                event_id: ev.id,
+                nama: "Seminar",
+                slug: Some("seminar".to_owned()),
+                jenis: "individu",
+                harga: 40_000,
+                kuota: 5,
+            })
+            .await?;
+            let reg = create!(Registration {
+                event_id: ev.id,
+                category_id: cat.id,
+                idempotency_key: "exp-st-1",
+                nomor_pendaftaran: Some("ES-2027-001".to_owned()),
+                status_token: Some("tok_exp_status_123456789012345678901234".to_owned()),
+                nama: "Telat Bayar",
+                email: "telat@kampus.ac.id",
+                status: "menunggu_bayar",
+                harga_saat_daftar: 40_000,
+                kode_unik: 9,
+                persetujuan_data: true,
+                kedaluwarsa_pada: laravel::now() - 10.minutes(),
+            })
+            .await?;
+            Ok::<_, laravel::Error>(reg.status_token.unwrap())
+        })
+        .await?;
+
+    let st_res = app
+        .get(&format!("/status/{tok_exp}"))
+        .header("host", "expst4a.ranavault.test")
+        .await;
+    st_res.assert_ok();
+    let st_html = st_res.text();
+    assert!(!st_html.contains("/unggah-bukti"), "expired status must not show upload form");
+    assert!(st_html.contains("berakhir") || st_html.contains("ditutup"));
+
+    let (bct, bbody) = build_multipart(
+        &[("metode", "transfer_bank")],
+        &[("bukti_transfer", "bad.png", "image/png", TINY_PNG)],
+    );
+    let err_res = app
+        .post(&format!("/status/{tok_exp}/unggah-bukti"))
+        .header("host", "expst4a.ranavault.test")
+        .header("content-type", &bct)
+        .body(bbody)
+        .await;
+    err_res.assert_status(409);
+    assert!(err_res.header("content-type").unwrap_or("").contains("text/html"));
+    assert!(err_res.header("cache-control").unwrap_or("").contains("no-store"));
+    assert_eq!(err_res.header("referrer-policy"), Some("no-referrer"));
+    assert!(err_res.text().contains(&format!("/status/{tok_exp}")));
 
     Ok(())
 }

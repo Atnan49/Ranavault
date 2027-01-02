@@ -293,6 +293,7 @@ fn render_daftar_page(
     let init_step_attr = if has_err { "data-has-errors=\"1\"" } else { "" };
 
     let idem = escape_html(&values.idempotency_key);
+    let csrf_esc = escape_html(&laravel::session::csrf_token().unwrap_or_default());
     let nama_val = escape_html(&values.nama);
     let email_val = escape_html(&values.email);
     let wa_val = escape_html(&values.whatsapp);
@@ -447,7 +448,8 @@ h3 {{ font-size: 16px; font-weight: 600; margin: 0; color: var(--ink); }}
 <main class="wrap">
 <section>
 {gen_err_html}
-<form id="daftar-form" method="post" action="/kategori/{cat_slug}/daftar" enctype="multipart/form-data" {init_step_attr}>
+<form id="daftar-form" method="post" action="/kategori/{cat_slug}/daftar" enctype="multipart/form-data" novalidate {init_step_attr}>
+<input type="hidden" name="_token" value="{csrf_esc}">
 <input type="hidden" name="idempotency_key" value="{idem}">
 
 <div class="step-panel active" data-step="1">
@@ -573,6 +575,16 @@ h3 {{ font-size: 16px; font-weight: 600; margin: 0; color: var(--ink); }}
     var f = input.files[0];
     meta.textContent = f.name + ' (' + Math.max(1, Math.round(f.size / 1024)) + ' KB) siap diunggah privat.';
   }};
+  var membersListInit = document.getElementById('members-list');
+  var nextMemberIdx = membersListInit ? membersListInit.querySelectorAll('.member-block').length : 0;
+  function relabelMembers() {{
+    var list = document.getElementById('members-list');
+    if (!list) return;
+    list.querySelectorAll('.member-block').forEach(function(b, i) {{
+      var h = b.querySelector('h3');
+      if (h) h.textContent = 'Anggota ' + (i + 2);
+    }});
+  }}
   window.addMember = function() {{
     var list = document.getElementById('members-list');
     var btn = document.getElementById('add-member-btn');
@@ -580,8 +592,8 @@ h3 {{ font-size: 16px; font-weight: 600; margin: 0; color: var(--ink); }}
     var maxExtra = parseInt(btn.getAttribute('data-max') || '0', 10);
     var blocks = list.querySelectorAll('.member-block');
     if (blocks.length >= maxExtra) return;
-    var idx = blocks.length;
-    var slot = idx + 2;
+    var idx = nextMemberIdx++;
+    var slot = blocks.length + 2;
     var div = document.createElement('div');
     div.className = 'member-block';
     div.setAttribute('data-member-idx', String(idx));
@@ -593,10 +605,11 @@ h3 {{ font-size: 16px; font-weight: 600; margin: 0; color: var(--ink); }}
       '</div>' +
       '<div class="field"><label for="m-email-' + idx + '">Email</label><input id="m-email-' + idx + '" name="members[' + idx + '][email]" type="email" maxlength="255" class="input"></div>';
     list.appendChild(div);
+    relabelMembers();
   }};
   window.removeMember = function(btn) {{
     var block = btn.closest('.member-block');
-    if (block) block.remove();
+    if (block) {{ block.remove(); relabelMembers(); }}
   }};
   if (form) {{
     form.addEventListener('submit', function() {{
