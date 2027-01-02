@@ -932,6 +932,19 @@ export default function EventWizard({ step, isNew, eventData }: WizardProps) {
                             Tanggal selesai hanya dapat diperpanjang maksimal 30 hari dari tanggal selesai awal. Setelah event selesai dan melewati masa tenggang 30 hari, portal otomatis menjadi arsip baca saja.
                         </div>
 
+                        {event.status === 'draf' ? (
+                            <p className="text-[14px] leading-relaxed text-[var(--ink-muted)]">
+                                Paket Gratis berlaku untuk pendaftaran perorangan hingga 200 peserta. Pendaftaran tim atau kapasitas lebih besar memerlukan{' '}
+                                <Link
+                                    href={`/dashboard/event/${event.id}/paket`}
+                                    className="font-medium text-[var(--ink)] underline"
+                                >
+                                    paket berbayar
+                                </Link>
+                                .
+                            </p>
+                        ) : null}
+
                         {!userVerified ? (
                             <div
                                 role="alert"

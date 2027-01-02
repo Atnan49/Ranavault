@@ -134,7 +134,7 @@ interface EventLayoutProps {
     event: EventSummaryRecord;
     portalBase: string;
     portalScheme?: string;
-    activeTab: 'ringkasan' | 'wizard' | 'tampilan' | 'kategori' | 'form' | 'konten' | 'pengaturan';
+    activeTab: 'ringkasan' | 'wizard' | 'tampilan' | 'kategori' | 'form' | 'konten' | 'paket' | 'pengaturan';
     description?: string;
     children: ReactNode;
 }
@@ -177,6 +177,12 @@ export default function EventLayout({
             key: 'konten',
             label: 'Konten',
             href: `/dashboard/event/${event.id}/konten`,
+            show: canManage,
+        },
+        {
+            key: 'paket',
+            label: 'Paket',
+            href: `/dashboard/event/${event.id}/paket`,
             show: canManage,
         },
         {

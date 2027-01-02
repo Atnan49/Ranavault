@@ -31,6 +31,8 @@ pub struct Event {
     pub qris_media_id: Option<u64>,
     #[default]
     pub batas_bayar_jam: i32,
+    #[default]
+    pub paket: String,
     pub published_at: Option<Timestamp>,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,

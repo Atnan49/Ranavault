@@ -4,7 +4,7 @@ use laravel::console::{Console, command};
 use laravel::db::{self, AssertSqlSafe};
 use serde_json::{Map, Value};
 
-const CORE_TABLES: [&str; 21] = [
+const CORE_TABLES: [&str; 22] = [
     "users",
     "social_accounts",
     "organizations",
@@ -24,6 +24,7 @@ const CORE_TABLES: [&str; 21] = [
     "form_fields",
     "registrations",
     "payments",
+    "orders",
     "event_reports",
     "activity_logs",
 ];
@@ -146,6 +147,9 @@ async fn run_verify(schema_name: &str) -> laravel::Result<BackupVerifyReport> {
          (SELECT COUNT(*) FROM {schema_name}.registrations r LEFT JOIN {schema_name}.events e ON e.id = r.event_id WHERE e.id IS NULL) + \
          (SELECT COUNT(*) FROM {schema_name}.registrations r LEFT JOIN {schema_name}.categories c ON c.id = r.category_id WHERE c.id IS NULL) + \
          (SELECT COUNT(*) FROM {schema_name}.payments p LEFT JOIN {schema_name}.registrations r ON r.id = p.registration_id WHERE r.id IS NULL) + \
+         (SELECT COUNT(*) FROM {schema_name}.orders ord LEFT JOIN {schema_name}.organizations o ON o.id = ord.organization_id WHERE o.id IS NULL) + \
+         (SELECT COUNT(*) FROM {schema_name}.orders ord LEFT JOIN {schema_name}.events e ON e.id = ord.event_id WHERE ord.event_id IS NOT NULL AND e.id IS NULL) + \
+         (SELECT COUNT(*) FROM {schema_name}.orders ord LEFT JOIN {schema_name}.users u ON u.id = ord.created_by_user_id WHERE ord.created_by_user_id IS NOT NULL AND u.id IS NULL) + \
          (SELECT COUNT(*) FROM {schema_name}.event_reports er LEFT JOIN {schema_name}.events e ON e.id = er.event_id WHERE e.id IS NULL) + \
          (SELECT COUNT(*) FROM {schema_name}.organization_members m LEFT JOIN {schema_name}.organizations o ON o.id = m.organization_id WHERE o.id IS NULL) + \
          (SELECT COUNT(*) FROM {schema_name}.organization_members m LEFT JOIN {schema_name}.users u ON u.id = m.user_id WHERE u.id IS NULL) + \

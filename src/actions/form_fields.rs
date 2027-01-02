@@ -62,7 +62,7 @@ fn map_event_err(err: EventActionError) -> FormFieldError {
         EventActionError::NotFound => FormFieldError::NotFound,
         EventActionError::Validation(f, m) => FormFieldError::Validation(f, m),
         EventActionError::Conflict(m) => FormFieldError::Validation("status", m),
-        EventActionError::Forbidden(m) => FormFieldError::Validation("status", m.to_owned()),
+        EventActionError::Forbidden(m) | EventActionError::ButuhPaket(m) => FormFieldError::Validation("status", m.to_owned()),
         EventActionError::Database(m) => FormFieldError::Database(m),
     }
 }

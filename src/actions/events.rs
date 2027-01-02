@@ -5,6 +5,7 @@ use laravel::time::{Timestamp, ToSpan};
 use serde_json::{Value, json};
 
 use crate::actions::activity::record_activity_tx;
+use crate::actions::orders::{alasan_berbayar, isi_kategori, paket_aktif};
 use crate::actions::subdomains::{SubdomainError, generate_draft_subdomain, validate_subdomain};
 use crate::models::{BrandKit, Event, EventBranding, EventSection, Organization, Template};
 
@@ -37,6 +38,7 @@ pub enum EventActionError {
     Forbidden(&'static str),
     Validation(&'static str, String),
     Conflict(String),
+    ButuhPaket(&'static str),
     Database(String),
 }
 
@@ -859,10 +861,23 @@ pub async fn publish_event(
     }
 
     let now = laravel::now();
-    let updated_rows = db::transaction(async |tx| {
+    let tx_outcome = db::transaction(async |tx| {
+        // Category changes take the same lock, so the package check holds until publishing commits.
+        db::query!(tx, "SELECT id FROM events WHERE id = {eid} FOR NO KEY UPDATE")
+            .select_one()
+            .await?;
+        let paket = paket_aktif(tx, oid, eid).await?;
+        let (ada_tim, total_kuota) = isi_kategori(tx, eid, None).await?;
+        if paket.is_none()
+            && let Some((_, alasan)) = alasan_berbayar(ada_tim, total_kuota)
+        {
+            return Ok(Err(EventActionError::ButuhPaket(alasan)));
+        }
+        let paket = paket.map_or("gratis", |paket| paket.as_str());
+
         let affected = db::query!(
             tx,
-            "UPDATE events SET status = 'terbit', original_end_date = {end}, published_at = {now}, updated_at = {now} WHERE id = {eid} AND organization_id = {oid} AND status = 'draf'"
+            "UPDATE events SET status = 'terbit', paket = {paket}, original_end_date = {end}, published_at = {now}, updated_at = {now} WHERE id = {eid} AND organization_id = {oid} AND status = 'draf'"
         )
         .update()
         .await?;
@@ -881,12 +896,12 @@ pub async fn publish_event(
             .await?;
         }
 
-        Ok::<u64, laravel::Error>(affected)
+        Ok::<_, laravel::Error>(Ok(affected))
     })
     .await
     .map_err(|e| EventActionError::Database(e.to_string()))?;
 
-    if updated_rows == 0 {
+    if tx_outcome? == 0 {
         return Err(EventActionError::Validation(
             "status",
             "Hanya event berstatus draf yang dapat diterbitkan.".to_owned(),
@@ -986,6 +1001,22 @@ pub async fn delete_draft_event(
         if reg_count > 0 {
             return Ok(Err(EventActionError::Conflict(
                 "Event tidak dapat dihapus karena sudah memiliki data pendaftaran.".to_owned(),
+            )));
+        }
+
+        let is_production = laravel::config()
+            .section::<crate::config::Midtrans>()
+            .is_production;
+        let ada_pesanan = db::query!(
+            tx,
+            "SELECT id FROM orders WHERE event_id = {eid} AND is_production = {is_production} AND (status = 'menunggu' OR (status = 'lunas' AND paket = 'per_event')) LIMIT 1"
+        )
+        .select_one()
+        .await?
+        .is_some();
+        if ada_pesanan {
+            return Ok(Err(EventActionError::Conflict(
+                "Event tidak dapat dihapus karena memiliki pembayaran paket yang lunas atau masih menunggu.".to_owned(),
             )));
         }
 

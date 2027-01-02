@@ -28,7 +28,7 @@ fn map_event_err(err: EventActionError) -> AnnouncementError {
         EventActionError::NotFound => AnnouncementError::NotFound,
         EventActionError::Validation(f, m) => AnnouncementError::Validation(f, m),
         EventActionError::Conflict(m) => AnnouncementError::Conflict(m),
-        EventActionError::Forbidden(m) => AnnouncementError::Conflict(m.to_owned()),
+        EventActionError::Forbidden(m) | EventActionError::ButuhPaket(m) => AnnouncementError::Conflict(m.to_owned()),
         EventActionError::Database(m) => AnnouncementError::Database(m),
     }
 }

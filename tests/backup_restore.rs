@@ -97,7 +97,7 @@ async fn backup_and_restore_verify_matches_row_counts_and_cleans_up() -> laravel
 
     let report = report_res?;
     assert_eq!(report.source_counts, report.restored_counts);
-    assert_eq!(report.source_counts.len(), 21);
+    assert_eq!(report.source_counts.len(), 22);
     assert!(report.source_counts.contains_key("social_accounts"));
     assert!(report.source_counts.contains_key("templates"));
     assert!(report.source_counts.contains_key("media_files"));
@@ -111,6 +111,7 @@ async fn backup_and_restore_verify_matches_row_counts_and_cleans_up() -> laravel
     assert!(report.source_counts.contains_key("form_fields"));
     assert!(report.source_counts.contains_key("registrations"));
     assert!(report.source_counts.contains_key("payments"));
+    assert!(report.source_counts.contains_key("orders"));
     assert!(report.source_counts.contains_key("event_reports"));
     assert!(report.source_counts.get("organizations").copied().unwrap_or(0) >= 1);
     assert!(report.source_counts.get("organization_members").copied().unwrap_or(0) >= 1);

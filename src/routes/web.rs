@@ -4,7 +4,7 @@ use laravel::prelude::*;
 
 use crate::http::handlers::{
     account, auth, dashboard, event_announcements, event_branding, event_categories,
-    event_documents, event_forms, events, invitations, media, organization, passwords, portal,
+    event_documents, event_forms, event_packages, events, invitations, media, organization, passwords, portal,
     verification, welcome,
 };
 use crate::http::middleware::{
@@ -92,6 +92,13 @@ pub fn routes(route: &mut Router, app_domain: &str, portal_base_domain: &str) {
                         );
                         route.post("/dashboard/event/{event_id}/terbitkan", events::publish);
                         route.post("/dashboard/event/{event_id}/arsipkan", events::archive);
+                        route.get("/dashboard/event/{event_id}/paket", event_packages::show);
+                        route
+                            .post("/dashboard/event/{event_id}/paket", event_packages::store)
+                            .middleware((
+                                RequireVerifiedEmail,
+                                Throttle::per_minute(10).bucket("buy-package"),
+                            ));
 
                         route.get(
                             "/dashboard/event/{event_id}/kategori",

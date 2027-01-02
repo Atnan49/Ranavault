@@ -125,7 +125,7 @@ impl From<EventActionError> for BrandingError {
         match err {
             EventActionError::NotFound => Self::NotFound,
             EventActionError::Validation(f, m) => Self::Validation(f, m),
-            EventActionError::Forbidden(m) => Self::Validation("status", m.to_owned()),
+            EventActionError::Forbidden(m) | EventActionError::ButuhPaket(m) => Self::Validation("status", m.to_owned()),
             EventActionError::Conflict(m) => Self::Validation("status", m),
             EventActionError::Database(m) => Self::Database(m),
         }

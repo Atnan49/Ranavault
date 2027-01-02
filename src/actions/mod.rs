@@ -9,6 +9,8 @@ pub mod expirations;
 pub mod form_fields;
 pub mod invitations;
 pub mod media;
+pub mod midtrans;
+pub mod orders;
 pub mod organizations;
 pub mod registrations;
 pub mod subdomains;

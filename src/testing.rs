@@ -43,6 +43,8 @@ pub fn configure() -> ApplicationBuilder {
             ("FEATURE_STORE", "memory"),
             ("INERTIA_SSR", "false"),
             ("MAIL_MAILER", "log"),
+            ("MIDTRANS_IS_PRODUCTION", "false"),
+            ("MIDTRANS_SERVER_KEY", "server-key-uji"),
             ("OTEL_SDK_DISABLED", "true"),
             ("QUEUE_CONNECTION", "sync"),
             ("SEARCH_ENGINE", "database"),

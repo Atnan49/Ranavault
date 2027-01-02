@@ -19,7 +19,7 @@ fn map_event_err(err: EventActionError) -> DocumentError {
         EventActionError::NotFound => DocumentError::NotFound,
         EventActionError::Validation(f, m) => DocumentError::Validation(f, m),
         EventActionError::Conflict(m) => DocumentError::Validation("status", m),
-        EventActionError::Forbidden(m) => DocumentError::Validation("status", m.to_owned()),
+        EventActionError::Forbidden(m) | EventActionError::ButuhPaket(m) => DocumentError::Validation("status", m.to_owned()),
         EventActionError::Database(m) => DocumentError::Database(m),
     }
 }

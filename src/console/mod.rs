@@ -4,7 +4,7 @@ mod tahap1;
 
 use laravel::schedule::{self, Schedule};
 
-use crate::jobs::ReleaseExpiredRegistrations;
+use crate::jobs::{ReconcileOrders, ReleaseExpiredRegistrations};
 
 #[schedule::tasks]
 fn schedule(schedule: &mut Schedule) {
@@ -12,6 +12,11 @@ fn schedule(schedule: &mut Schedule) {
     schedule
         .job(ReleaseExpiredRegistrations)
         .every_minute()
+        .without_overlapping()
+        .on_one_runner();
+    schedule
+        .job(ReconcileOrders)
+        .every_ten_minutes()
         .without_overlapping()
         .on_one_runner();
 }

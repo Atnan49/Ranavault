@@ -1,8 +1,9 @@
-use laravel::db;
+use laravel::db::{self, Transaction};
 use laravel::time::Timestamp;
 use serde_json::{Value, json};
 
 use crate::actions::activity::record_activity_tx;
+use crate::actions::orders::{alasan_berbayar, isi_kategori, paket_aktif};
 use crate::actions::events::{end_of_day_wib_utc, ensure_editable, load_org_event};
 use crate::models::{Category, Event, PriceWave};
 
@@ -145,9 +146,50 @@ fn map_event_err(err: crate::actions::events::EventActionError) -> CategoryError
         crate::actions::events::EventActionError::NotFound => CategoryError::NotFound,
         crate::actions::events::EventActionError::Validation(f, m) => CategoryError::Validation(f, m),
         crate::actions::events::EventActionError::Conflict(m) => CategoryError::Conflict(m),
-        crate::actions::events::EventActionError::Forbidden(m) => CategoryError::Conflict(m.to_owned()),
+        crate::actions::events::EventActionError::Forbidden(m)
+        | crate::actions::events::EventActionError::ButuhPaket(m) => CategoryError::Conflict(m.to_owned()),
         crate::actions::events::EventActionError::Database(m) => CategoryError::Database(m),
     }
+}
+
+/// Lock the event and make sure a published free event stays within the free package.
+async fn ensure_fits_package(
+    tx: &mut Transaction<'_>,
+    event_id: i64,
+    replaced_category: Option<i64>,
+    jenis: &str,
+    kuota: i32,
+) -> laravel::Result<Result<(), CategoryError>> {
+    let Some(event) = db::query!(
+        tx,
+        "SELECT organization_id, status, paket FROM events WHERE id = {event_id} FOR NO KEY UPDATE"
+    )
+    .select_one()
+    .await?
+    else {
+        return Ok(Err(CategoryError::NotFound));
+    };
+    let org_id: i64 = event.try_get("organization_id")?;
+    let status: String = event.try_get("status")?;
+    let paket: String = event.try_get("paket")?;
+    if status == "draf" || paket != "gratis" {
+        return Ok(Ok(()));
+    }
+
+    let (ada_tim, total_kuota) = isi_kategori(tx, event_id, replaced_category).await?;
+    let Some((field, alasan)) =
+        alasan_berbayar(ada_tim || jenis == "tim", total_kuota + i64::from(kuota))
+    else {
+        return Ok(Ok(()));
+    };
+    let Some(paket) = paket_aktif(tx, org_id, event_id).await? else {
+        return Ok(Err(CategoryError::Validation(field, alasan.to_owned())));
+    };
+    let paket = paket.as_str();
+    db::query!(tx, "UPDATE events SET paket = {paket} WHERE id = {event_id}")
+        .update()
+        .await?;
+    Ok(Ok(()))
 }
 
 pub async fn create_category(
@@ -210,7 +252,11 @@ pub async fn create_category(
     let tutup = input.tutup_pada;
     let tenggat = input.tenggat_karya;
 
-    let cat_id: u64 = db::transaction(async |tx| {
+    let tx_outcome = db::transaction(async |tx| {
+        if let Err(err) = ensure_fits_package(tx, eid, None, &jenis, kuota).await? {
+            return Ok(Err(err));
+        }
+
         let row = db::query!(
             tx,
             "INSERT INTO categories (event_id, nama, slug, jenis, anggota_min, anggota_maks, deskripsi, harga, kuota, terisi, buka_pada, tutup_pada, tenggat_karya, bobot_penilaian, created_at, updated_at) VALUES ({eid}, {nama}, {slug}, {jenis}, {min_a}, {max_a}, {deskripsi}, {harga}, {kuota}, 0, {buka}, {tutup}, {tenggat}, {bobot_str}::jsonb, {now}, {now}) RETURNING id"
@@ -232,10 +278,11 @@ pub async fn create_category(
         )
         .await?;
 
-        Ok::<u64, laravel::Error>(id as u64)
+        Ok::<_, laravel::Error>(Ok(id as u64))
     })
     .await
     .map_err(|e| CategoryError::Database(e.to_string()))?;
+    let cat_id = tx_outcome?;
 
     Category::find(cat_id)
         .await
@@ -262,7 +309,6 @@ pub async fn update_category(
 
     let nama = input.nama.trim().to_owned();
     let jenis = input.jenis.trim().to_ascii_lowercase();
-    let _ = cat;
     let (anggota_min, anggota_maks) = if jenis == "perorangan" {
         (1, 1)
     } else {
@@ -301,6 +347,12 @@ pub async fn update_category(
 
     // Lock the category row before checking kuota < terisi to prevent TOCTOU overbooking.
     let tx_outcome = db::transaction(async |tx| {
+        if cat.diarsipkan_pada.is_none()
+            && let Err(err) = ensure_fits_package(tx, eid, Some(cid), &jenis, kuota).await?
+        {
+            return Ok(Err(err));
+        }
+
         let locked = db::query!(
             tx,
             "SELECT terisi FROM categories WHERE id = {cid} AND event_id = {eid} FOR UPDATE"

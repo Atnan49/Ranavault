@@ -99,7 +99,7 @@ pub struct UploadEventMediaForm {
     pub file: UploadedFile,
 }
 
-fn is_inertia_req(headers: &HeaderMap) -> bool {
+pub(crate) fn is_inertia_req(headers: &HeaderMap) -> bool {
     headers.contains_key("x-inertia")
 }
 
@@ -126,6 +126,8 @@ fn map_event_err(is_inertia: bool, err: EventActionError) -> laravel::Result<Res
                 .with_status(StatusCode::UNPROCESSABLE_ENTITY))
             }
         }
+        EventActionError::ButuhPaket(msg) => Ok(Response::new(Json(json!({ "message": msg })))
+            .with_status(StatusCode::PAYMENT_REQUIRED)),
         EventActionError::Conflict(msg) => {
             if is_inertia {
                 Ok(Redirect::back().with("error", msg).into_response())
@@ -138,7 +140,7 @@ fn map_event_err(is_inertia: bool, err: EventActionError) -> laravel::Result<Res
     }
 }
 
-fn serialize_event(event: &Event) -> Value {
+pub(crate) fn serialize_event(event: &Event) -> Value {
     let phase = compute_event_phase(event, laravel::now().timestamp());
     json!({
         "id": event.id,
@@ -794,6 +796,11 @@ pub async fn publish(
     let verified = user.email_verified_at.is_some();
 
     match publish_event(active.id, event_id, user.id, verified).await {
+        Err(EventActionError::ButuhPaket(msg)) if is_inertia => {
+            Ok(Redirect::to(&format!("/dashboard/event/{event_id}/paket"))
+                .with("error", msg)
+                .into_response())
+        }
         Ok(_) => Ok(Redirect::to(&format!("/dashboard/event/{event_id}"))
             .with("status", "Event berhasil diterbitkan.")
             .into_response()),
