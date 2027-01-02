@@ -908,3 +908,174 @@ async fn participant_auth_review_regressions_and_reset_http_flow(
 
     Ok(())
 }
+
+#[laravel::test]
+async fn minor_fixes_session_revocation_hero_copy_and_styled_archived_errors(
+    app: Application,
+) -> laravel::Result<()> {
+    let (_ev_open_id, _ev_arch_id, _ev_tanpa_id, reset_tok) = app
+        .scope(async || {
+            let org = create!(Organization {
+                nama: "Org Minor 4B",
+                slug: "org-minor-4b",
+            })
+            .await?;
+            let now = laravel::now().timestamp();
+            let ev_open = create!(Event {
+                organization_id: org.id,
+                subdomain: "minopen4b",
+                judul: "Minor Open Fest",
+                status: "terbit",
+                mode_akses_peserta: "dengan_akun",
+                tanggal_mulai: Some(wib_date(now - 24.hours())),
+                tanggal_selesai: Some(wib_date(now + (5 * 24).hours())),
+                original_end_date: Some(wib_date(now + (5 * 24).hours())),
+            })
+            .await?;
+            let ev_arch = create!(Event {
+                organization_id: org.id,
+                subdomain: "minarch4b",
+                judul: "Minor Arch Fest",
+                status: "selesai",
+                mode_akses_peserta: "dengan_akun",
+                tanggal_mulai: Some(wib_date(now - (45 * 24).hours())),
+                tanggal_selesai: Some(wib_date(now - (40 * 24).hours())),
+                original_end_date: Some(wib_date(now - (40 * 24).hours())),
+            })
+            .await?;
+            let ev_tanpa = create!(Event {
+                organization_id: org.id,
+                subdomain: "mintanpa4b",
+                judul: "Minor Tanpa Fest",
+                status: "terbit",
+                mode_akses_peserta: "tanpa_akun",
+                tanggal_mulai: Some(wib_date(now - 24.hours())),
+                tanggal_selesai: Some(wib_date(now + (5 * 24).hours())),
+                original_end_date: Some(wib_date(now + (5 * 24).hours())),
+            })
+            .await?;
+            let pw_hash = laravel::hash::make("SandiAwal123").await?;
+            let pt = create!(Participant {
+                event_id: ev_open.id,
+                email: "revoke@kampus.ac.id",
+                nama: "Revoke User",
+                password_hash: Some(pw_hash.as_str().to_owned()),
+            })
+            .await?;
+            let reset_tok = "raw_revoke_tok_12345678901234567890".to_owned();
+            create!(ParticipantToken {
+                event_id: ev_open.id,
+                participant_id: pt.id,
+                jenis: "reset_sandi",
+                token_hash: hash_participant_token(&reset_tok),
+                kedaluwarsa_pada: laravel::now() + 1.hours(),
+            })
+            .await?;
+            Ok::<_, laravel::Error>((ev_open.id, ev_arch.id, ev_tanpa.id, reset_tok))
+        })
+        .await?;
+
+    // Dynamic hero copy per auth page.
+    let signup_get = app
+        .get("/masuk?tab=daftar")
+        .header("host", "minopen4b.ranavault.test")
+        .await;
+    signup_get.assert_ok();
+    let signup_html = signup_get.text();
+    assert!(signup_html.contains("Buat akun peserta."));
+    assert!(!signup_html.contains("Masuk ke dashboard tim."));
+
+    let forgot_html = app
+        .get("/lupa-sandi-peserta")
+        .header("host", "minopen4b.ranavault.test")
+        .await
+        .text();
+    assert!(forgot_html.contains("Atur ulang kata sandi."));
+
+    let reset_get_html = app
+        .get(&format!("/reset-sandi-peserta/{reset_tok}"))
+        .header("host", "minopen4b.ranavault.test")
+        .await
+        .text();
+    assert!(reset_get_html.contains("Tetapkan kata sandi baru."));
+
+    let tanpa_html = app
+        .get("/masuk")
+        .header("host", "mintanpa4b.ranavault.test")
+        .await
+        .text();
+    assert!(tanpa_html.contains("Pendaftaran tanpa akun."));
+
+    // Session revocation on password reset: session A becomes invalid after reset creates session B.
+    let login_a = app
+        .post("/masuk")
+        .header("host", "minopen4b.ranavault.test")
+        .form([("email", "revoke@kampus.ac.id"), ("password", "SandiAwal123")])
+        .await;
+    login_a.assert_status(303);
+    let ck_a = cookie_header_from(login_a.headers());
+    app.get("/peserta")
+        .header("host", "minopen4b.ranavault.test")
+        .header("cookie", &ck_a)
+        .await
+        .assert_ok();
+
+    let reset_res = app
+        .post(&format!("/reset-sandi-peserta/{reset_tok}"))
+        .header("host", "minopen4b.ranavault.test")
+        .form([("password", "SandiBaru999"), ("password_confirmation", "SandiBaru999")])
+        .await;
+    reset_res.assert_status(303);
+    let ck_b = cookie_header_from(reset_res.headers());
+
+    let stale_a = app
+        .get("/peserta")
+        .header("host", "minopen4b.ranavault.test")
+        .header("cookie", &ck_a)
+        .await;
+    stale_a.assert_status(303);
+    assert_eq!(stale_a.header("location"), Some("/masuk"));
+
+    app.get("/peserta")
+        .header("host", "minopen4b.ranavault.test")
+        .header("cookie", &ck_b)
+        .await
+        .assert_ok();
+
+    // Styled HTML error shell on Archived auth POSTs (409 Conflict).
+    let arch_login = app
+        .post("/masuk")
+        .header("host", "minarch4b.ranavault.test")
+        .form([("email", "a@test.id"), ("password", "Password123")])
+        .await;
+    let arch_signup = app
+        .post("/daftar-akun")
+        .header("host", "minarch4b.ranavault.test")
+        .form([
+            ("nama", "A"),
+            ("email", "a@test.id"),
+            ("password", "Password123"),
+            ("password_confirmation", "Password123"),
+        ])
+        .await;
+    let arch_forgot = app
+        .post("/lupa-sandi-peserta")
+        .header("host", "minarch4b.ranavault.test")
+        .form([("email", "a@test.id")])
+        .await;
+    let arch_reset = app
+        .post("/reset-sandi-peserta/tok")
+        .header("host", "minarch4b.ranavault.test")
+        .form([("password", "Password123"), ("password_confirmation", "Password123")])
+        .await;
+
+    for res in [arch_login, arch_signup, arch_forgot, arch_reset] {
+        res.assert_status(409);
+        let body = res.text();
+        assert!(body.contains("<!DOCTYPE html>"), "expected styled HTML shell, got: {body}");
+        assert!(body.contains("#090A0C"));
+        assert!(body.contains(r#"role="alert""#));
+    }
+
+    Ok(())
+}

@@ -1394,3 +1394,152 @@ async fn peserta_review_regressions_xss_zip_ext_idor_and_auth_401(
 
     Ok(())
 }
+
+#[laravel::test]
+async fn peserta_archived_event_blocks_downloads_and_proof_upload(
+    app: Application,
+) -> laravel::Result<()> {
+    let (ev_id, sub_id, sub_path, pay_id, pay_path, qris_path) = app
+        .scope(async || {
+            let org = create!(Organization { nama: "Org Arch 4B", slug: "org-arch-4b-peserta" }).await?;
+            let qris_path = "qris/arch-4b.png".to_owned();
+            storage::put(&qris_path, TINY_PNG).await?;
+            let qris_media = create!(MediaFile {
+                organization_id: org.id,
+                path: qris_path.clone(),
+                original_name: "qris.png",
+                mime_type: "image/png",
+                size_bytes: TINY_PNG.len() as i64,
+                is_public: false,
+                public_token: "qris_tok_arch_4b_1234567890",
+            })
+            .await?;
+            let now = laravel::now().timestamp();
+            let ev = create!(Event {
+                organization_id: org.id,
+                subdomain: "parch4b",
+                judul: "Arch Peserta Fest",
+                status: "terbit",
+                mode_akses_peserta: "dengan_akun",
+                qris_media_id: Some(qris_media.id),
+                tanggal_mulai: Some(wib_date(now - 24.hours())),
+                tanggal_selesai: Some(wib_date(now + (5 * 24).hours())),
+                original_end_date: Some(wib_date(now + (5 * 24).hours())),
+            })
+            .await?;
+            let cat = create!(Category {
+                event_id: ev.id,
+                nama: "Lomba",
+                slug: Some("lomba".to_owned()),
+                jenis: "individu",
+                harga: 50_000,
+                kuota: 10,
+                tenggat_karya: Some((laravel::now() + 24.hours()).timestamp()),
+            })
+            .await?;
+            let pw_hash = laravel::hash::make("Password123").await?;
+            let pt = create!(Participant {
+                event_id: ev.id,
+                email: "archpt@test.id",
+                nama: "Arch PT",
+                password_hash: Some(pw_hash.as_str().to_owned()),
+            })
+            .await?;
+            let reg = create!(Registration {
+                event_id: ev.id,
+                category_id: cat.id,
+                participant_id: Some(pt.id),
+                idempotency_key: "arch-reg-1",
+                status_token: Some("tok_arch_reg_12345678901234567890".to_owned()),
+                nama: "Arch PT",
+                email: "archpt@test.id",
+                status: "lunas",
+                harga_saat_daftar: 50_000,
+                kedaluwarsa_pada: laravel::now() + 24.hours(),
+            })
+            .await?;
+            let sub_path = "submissions/arch-4b.pdf".to_owned();
+            storage::put(&sub_path, TINY_PDF).await?;
+            let sub = create!(Submission {
+                registration_id: reg.id,
+                event_id: ev.id,
+                category_id: cat.id,
+                judul: "Karya Arch",
+                berkas_path: Some(sub_path.clone()),
+                berkas_nama_asli: Some("arch.pdf".to_owned()),
+                berkas_mime: Some("application/pdf".to_owned()),
+                berkas_ukuran: Some(TINY_PDF.len() as i64),
+                dikumpulkan_pada: Some(laravel::now()),
+            })
+            .await?;
+            let pay_path = "proofs/arch-4b.png".to_owned();
+            storage::put(&pay_path, TINY_PNG).await?;
+            let pay = create!(Payment {
+                registration_id: reg.id,
+                metode: "transfer_bank",
+                jumlah: 50_000,
+                berkas_bukti: pay_path.clone(),
+                mime_type: "image/png",
+                status: "disetujui",
+            })
+            .await?;
+            Ok::<_, laravel::Error>((ev.id, sub.id, sub_path, pay.id, pay_path, qris_path))
+        })
+        .await?;
+
+    let login = app
+        .post("/masuk")
+        .header("host", "parch4b.ranavault.test")
+        .form([("email", "archpt@test.id"), ("password", "Password123")])
+        .await;
+    login.assert_status(303);
+    let ck = cookie_header_from(login.headers());
+
+    // Archive the event while participant still holds an active session.
+    app.scope(async || {
+        let ev_i64 = ev_id as i64;
+        laravel::db::query!("UPDATE events SET status = 'selesai' WHERE id = {ev_i64}")
+            .statement()
+            .await?;
+        Ok::<_, laravel::Error>(())
+    })
+    .await?;
+
+    app.get(&format!("/peserta/karya/{sub_id}/berkas"))
+        .header("host", "parch4b.ranavault.test")
+        .header("cookie", &ck)
+        .await
+        .assert_status(404);
+    app.get("/peserta/pembayaran/qris")
+        .header("host", "parch4b.ranavault.test")
+        .header("cookie", &ck)
+        .await
+        .assert_status(404);
+    app.get(&format!("/peserta/pembayaran/{pay_id}/bukti"))
+        .header("host", "parch4b.ranavault.test")
+        .header("cookie", &ck)
+        .await
+        .assert_status(404);
+
+    let (ct, body) = build_multipart(
+        &[("metode", "transfer_bank")],
+        &[("bukti_transfer", "bukti.png", "image/png", TINY_PNG)],
+    );
+    app.post("/peserta/pembayaran/unggah-bukti")
+        .header("host", "parch4b.ranavault.test")
+        .header("cookie", &ck)
+        .header("content-type", &ct)
+        .body(body)
+        .await
+        .assert_status(409);
+
+    app.scope(async || {
+        let _ = storage::delete(&sub_path).await;
+        let _ = storage::delete(&pay_path).await;
+        let _ = storage::delete(&qris_path).await;
+        Ok::<_, laravel::Error>(())
+    })
+    .await?;
+
+    Ok(())
+}

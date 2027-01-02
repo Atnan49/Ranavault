@@ -956,8 +956,8 @@ pub async fn download_karya(
     session: Session,
     Params((subdomain, submission_id)): Params<(String, u64)>,
 ) -> laravel::Result<Response> {
-    let (event, _phase) = resolve_portal_event(&subdomain).await?;
-    if event.mode_akses_peserta != "dengan_akun" {
+    let (event, phase) = resolve_portal_event(&subdomain).await?;
+    if event.mode_akses_peserta != "dengan_akun" || phase == EventPhase::Archived {
         return Err(laravel::abort(404));
     }
     let Some(participant) = current_portal_participant(&session, event.id).await? else {
@@ -1006,13 +1006,20 @@ pub async fn upload_proof(
     Params(subdomain): Params<String>,
     Valid(form): Valid<PesertaProofForm>,
 ) -> laravel::Result<Response> {
-    let (event, _phase) = resolve_portal_event(&subdomain).await?;
+    let (event, phase) = resolve_portal_event(&subdomain).await?;
     if event.mode_akses_peserta != "dengan_akun" {
         return Err(laravel::abort(404));
     }
     let Some(participant) = current_portal_participant(&session, event.id).await? else {
         return Err(laravel::abort(401));
     };
+    if phase == EventPhase::Archived {
+        return Ok(render_peserta_error_html(
+            "Event telah selesai dan tidak lagi menerima bukti pembayaran.",
+            "/peserta",
+            StatusCode::CONFLICT,
+        ));
+    }
     let regs = load_participant_registrations(event.id, participant.id).await?;
     let Some(reg) = pick_active_registration(&regs, form.registration_id) else {
         return Err(laravel::abort(404));
@@ -1066,8 +1073,8 @@ pub async fn qris(
     Params(subdomain): Params<String>,
     request: Request,
 ) -> laravel::Result<Response> {
-    let (event, _phase) = resolve_portal_event(&subdomain).await?;
-    if event.mode_akses_peserta != "dengan_akun" {
+    let (event, phase) = resolve_portal_event(&subdomain).await?;
+    if event.mode_akses_peserta != "dengan_akun" || phase == EventPhase::Archived {
         return Err(laravel::abort(404));
     }
     let Some(participant) = current_portal_participant(&session, event.id).await? else {
@@ -1103,8 +1110,8 @@ pub async fn download_proof(
     session: Session,
     Params((subdomain, payment_id)): Params<(String, u64)>,
 ) -> laravel::Result<Response> {
-    let (event, _phase) = resolve_portal_event(&subdomain).await?;
-    if event.mode_akses_peserta != "dengan_akun" {
+    let (event, phase) = resolve_portal_event(&subdomain).await?;
+    if event.mode_akses_peserta != "dengan_akun" || phase == EventPhase::Archived {
         return Err(laravel::abort(404));
     }
     let Some(participant) = current_portal_participant(&session, event.id).await? else {

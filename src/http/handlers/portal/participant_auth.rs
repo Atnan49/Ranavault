@@ -5,13 +5,45 @@ use laravel::session::Session;
 use super::{escape_html, load_branding_and_tokens, render_archive_page, resolve_portal_event};
 use crate::actions::events::EventPhase;
 use crate::actions::participant_auth::{
-    ParticipantAuthError, SignupOutcome, consume_token_and_set_password, login_participant,
-    request_password_reset_or_activation, signup_participant,
+    ParticipantAuthError, SignupOutcome, consume_token_and_set_password, hash_participant_token,
+    login_participant, request_password_reset_or_activation, signup_participant,
 };
 use crate::models::{Event, Participant};
 
 pub const SESSION_PARTICIPANT_ID: &str = "participant.id";
 pub const SESSION_PARTICIPANT_EVENT_ID: &str = "participant.event_id";
+pub const SESSION_PARTICIPANT_PW_FP: &str = "participant.pw_fp";
+
+const HERO_MASUK: (&str, &str) = (
+    "Masuk ke dashboard tim.",
+    "Lengkapi berkas, unggah bukti bayar, pantau status verifikasi, dan kumpulkan karya di sini.",
+);
+const HERO_DAFTAR: (&str, &str) = (
+    "Buat akun peserta.",
+    "Daftar sekali untuk mengelola keikutsertaan, pembayaran, dokumen khusus, dan karya Anda.",
+);
+const HERO_FORGOT: (&str, &str) = (
+    "Atur ulang kata sandi.",
+    "Kami akan mengirimkan tautan aktivasi atau pemulihan kata sandi ke email pendaftaran Anda.",
+);
+const HERO_RESET: (&str, &str) = (
+    "Tetapkan kata sandi baru.",
+    "Gunakan kata sandi baru minimal 8 karakter untuk langsung masuk ke dashboard peserta.",
+);
+const HERO_TANPA_AKUN: (&str, &str) = (
+    "Pendaftaran tanpa akun.",
+    "Event ini menggunakan tautan status yang dikirim ke email Anda.",
+);
+
+fn password_fingerprint(hash: Option<&str>) -> Option<String> {
+    hash.filter(|h| !h.is_empty()).map(hash_participant_token)
+}
+
+fn forget_portal_participant(session: &Session) {
+    session.forget(SESSION_PARTICIPANT_ID);
+    session.forget(SESSION_PARTICIPANT_EVENT_ID);
+    session.forget(SESSION_PARTICIPANT_PW_FP);
+}
 
 const NEUTRAL_NOTICE: &str =
     "Jika email tersebut terdaftar di event ini, kami telah mengirim tautan aktivasi atau informasi akun ke email Anda.";
@@ -64,29 +96,40 @@ pub async fn current_portal_participant(
         return Ok(None);
     };
     let Some(sess_eid) = session.get::<u64>(SESSION_PARTICIPANT_EVENT_ID) else {
-        session.forget(SESSION_PARTICIPANT_ID);
+        forget_portal_participant(session);
         return Ok(None);
     };
     if sess_eid != event_id {
-        session.forget(SESSION_PARTICIPANT_ID);
-        session.forget(SESSION_PARTICIPANT_EVENT_ID);
+        forget_portal_participant(session);
         return Ok(None);
     }
     let found = Participant::first_where(
         Participant::id.eq(pid) & Participant::event_id.eq(event_id),
     )
     .await?;
-    if found.is_none() {
-        session.forget(SESSION_PARTICIPANT_ID);
-        session.forget(SESSION_PARTICIPANT_EVENT_ID);
+    let Some(participant) = found else {
+        forget_portal_participant(session);
+        return Ok(None);
+    };
+    let expected_fp = password_fingerprint(participant.password_hash.as_deref());
+    let session_fp = session
+        .get::<String>(SESSION_PARTICIPANT_PW_FP)
+        .filter(|s| !s.is_empty());
+    if session_fp != expected_fp {
+        forget_portal_participant(session);
+        return Ok(None);
     }
-    Ok(found)
+    Ok(Some(participant))
 }
 
 pub fn login_portal_participant(session: &Session, participant: &Participant) -> laravel::Result<()> {
     session.regenerate()?;
     session.put(SESSION_PARTICIPANT_ID, participant.id);
     session.put(SESSION_PARTICIPANT_EVENT_ID, participant.event_id);
+    session.put(
+        SESSION_PARTICIPANT_PW_FP,
+        password_fingerprint(participant.password_hash.as_deref()).unwrap_or_default(),
+    );
     Ok(())
 }
 
@@ -132,6 +175,8 @@ fn render_auth_shell(
     logo_tok: Option<&str>,
     path_label: &str,
     page_title: &str,
+    hero_title: &str,
+    hero_sub: &str,
     card_html: &str,
 ) -> String {
     let portal_base = laravel::config()
@@ -158,6 +203,8 @@ fn render_auth_shell(
             )
         });
     let page_title_esc = escape_html(page_title);
+    let hero_title_esc = escape_html(hero_title);
+    let hero_sub_esc = escape_html(hero_sub);
 
     format!(
         r##"<!DOCTYPE html>
@@ -235,8 +282,8 @@ a[href], button:not(:disabled) {{ cursor: pointer; }}
 
 <main class="wrap">
 <section>
-<h1 class="hero-title">Masuk ke dashboard tim.</h1>
-<p class="hero-sub">Lengkapi berkas, unggah bukti bayar, pantau status verifikasi, dan kumpulkan karya di sini.</p>
+<h1 class="hero-title">{hero_title_esc}</h1>
+<p class="hero-sub">{hero_sub_esc}</p>
 </section>
 <section class="card">
 {card_html}
@@ -315,6 +362,34 @@ fn render_masuk_card(
     }
 }
 
+fn render_auth_conflict(
+    event: &Event,
+    organizer_raw: &str,
+    logo_tok: Option<&str>,
+    path_label: &str,
+    msg: &str,
+) -> Response {
+    let msg_esc = escape_html(msg);
+    let card = format!(
+        r#"<h2 class="card-title">Akses ditutup</h2>
+<div class="alert-err" role="alert">{msg_esc}</div>
+<a href="/" class="btn-primary">Kembali ke Beranda Event</a>"#
+    );
+    no_store_html(
+        render_auth_shell(
+            event,
+            organizer_raw,
+            logo_tok,
+            path_label,
+            "Event diarsipkan",
+            "Event telah berakhir.",
+            "Portal ini sudah tidak menerima perubahan data atau pendaftaran baru.",
+            &card,
+        ),
+        StatusCode::CONFLICT,
+    )
+}
+
 fn render_tanpa_akun_info(event: &Event, organizer_raw: &str, logo_tok: Option<&str>) -> Response {
     let card = r#"<h2 class="card-title">Pendaftaran tanpa akun</h2>
 <p style="margin:0 0 18px;font-size:14px;color:var(--muted);">Event ini menggunakan pendaftaran tanpa akun. Buka tautan status yang dikirim ke email Anda setelah mendaftar untuk mengunggah bukti pembayaran dan melihat grup WhatsApp.</p>
@@ -325,6 +400,8 @@ fn render_tanpa_akun_info(event: &Event, organizer_raw: &str, logo_tok: Option<&
         logo_tok,
         "/masuk",
         "Informasi akses peserta",
+        HERO_TANPA_AKUN.0,
+        HERO_TANPA_AKUN.1,
         card,
     );
     no_store_html(html, StatusCode::OK)
@@ -361,13 +438,16 @@ pub async fn show_masuk(
         "masuk"
     };
     let card = render_masuk_card(&event.judul, tab, "", "", None, None);
+    let (hero_title, hero_sub) = if tab == "daftar" { HERO_DAFTAR } else { HERO_MASUK };
     Ok(no_store_html(
         render_auth_shell(
             &event,
             &organizer_raw,
             logo_tok.as_deref(),
             "/masuk",
-            "Masuk peserta",
+            if tab == "daftar" { "Buat akun peserta" } else { "Masuk peserta" },
+            hero_title,
+            hero_sub,
             &card,
         ),
         StatusCode::OK,
@@ -383,11 +463,17 @@ pub async fn login(
     if event.mode_akses_peserta != "dengan_akun" {
         return Err(laravel::abort(404));
     }
-    if phase == EventPhase::Archived {
-        return Ok(no_store_html("Event telah diarsipkan.".to_owned(), StatusCode::CONFLICT));
-    }
     let (_tpl, organizer_raw, _accent, _font, logo_tok, _poster_tok) =
         load_branding_and_tokens(&event).await?;
+    if phase == EventPhase::Archived {
+        return Ok(render_auth_conflict(
+            &event,
+            &organizer_raw,
+            logo_tok.as_deref(),
+            "/masuk",
+            "Event telah selesai dan diarsipkan.",
+        ));
+    }
 
     match login_participant(event.id, &form.email, &form.password).await {
         Ok(participant) => {
@@ -410,6 +496,8 @@ pub async fn login(
                     logo_tok.as_deref(),
                     "/masuk",
                     "Masuk peserta",
+                    HERO_MASUK.0,
+                    HERO_MASUK.1,
                     &card,
                 ),
                 StatusCode::UNPROCESSABLE_ENTITY,
@@ -425,6 +513,8 @@ pub async fn login(
                     logo_tok.as_deref(),
                     "/masuk",
                     "Masuk peserta",
+                    HERO_MASUK.0,
+                    HERO_MASUK.1,
                     &card,
                 ),
                 StatusCode::CONFLICT,
@@ -439,6 +529,8 @@ pub async fn login(
                     logo_tok.as_deref(),
                     "/masuk",
                     "Masuk peserta",
+                    HERO_MASUK.0,
+                    HERO_MASUK.1,
                     &card,
                 ),
                 StatusCode::UNPROCESSABLE_ENTITY,
@@ -458,11 +550,17 @@ pub async fn signup(
     if event.mode_akses_peserta != "dengan_akun" {
         return Err(laravel::abort(404));
     }
-    if phase == EventPhase::Archived {
-        return Ok(no_store_html("Event telah diarsipkan.".to_owned(), StatusCode::CONFLICT));
-    }
     let (_tpl, organizer_raw, _accent, _font, logo_tok, _poster_tok) =
         load_branding_and_tokens(&event).await?;
+    if phase == EventPhase::Archived {
+        return Ok(render_auth_conflict(
+            &event,
+            &organizer_raw,
+            logo_tok.as_deref(),
+            "/masuk",
+            "Event telah selesai dan diarsipkan.",
+        ));
+    }
 
     match signup_participant(
         event.id,
@@ -495,6 +593,8 @@ pub async fn signup(
                     logo_tok.as_deref(),
                     "/masuk",
                     "Cek email Anda",
+                    HERO_MASUK.0,
+                    HERO_MASUK.1,
                     &card,
                 ),
                 StatusCode::OK,
@@ -516,6 +616,8 @@ pub async fn signup(
                     logo_tok.as_deref(),
                     "/masuk",
                     "Buat akun peserta",
+                    HERO_DAFTAR.0,
+                    HERO_DAFTAR.1,
                     &card,
                 ),
                 StatusCode::UNPROCESSABLE_ENTITY,
@@ -538,6 +640,8 @@ pub async fn signup(
                     logo_tok.as_deref(),
                     "/masuk",
                     "Buat akun peserta",
+                    HERO_DAFTAR.0,
+                    HERO_DAFTAR.1,
                     &card,
                 ),
                 StatusCode::CONFLICT,
@@ -582,6 +686,8 @@ pub async fn show_forgot(Params(subdomain): Params<String>) -> laravel::Result<R
             logo_tok.as_deref(),
             "/lupa-sandi-peserta",
             "Lupa kata sandi",
+            HERO_FORGOT.0,
+            HERO_FORGOT.1,
             &card,
         ),
         StatusCode::OK,
@@ -596,11 +702,17 @@ pub async fn send_reset(
     if event.mode_akses_peserta != "dengan_akun" {
         return Err(laravel::abort(404));
     }
-    if phase == EventPhase::Archived {
-        return Ok(no_store_html("Event telah diarsipkan.".to_owned(), StatusCode::CONFLICT));
-    }
     let (_tpl, organizer_raw, _accent, _font, logo_tok, _poster_tok) =
         load_branding_and_tokens(&event).await?;
+    if phase == EventPhase::Archived {
+        return Ok(render_auth_conflict(
+            &event,
+            &organizer_raw,
+            logo_tok.as_deref(),
+            "/lupa-sandi-peserta",
+            "Event telah selesai dan diarsipkan.",
+        ));
+    }
 
     if let Err(err) = request_password_reset_or_activation(event.id, &form.email).await {
         tracing::error!(
@@ -621,6 +733,8 @@ pub async fn send_reset(
             logo_tok.as_deref(),
             "/lupa-sandi-peserta",
             "Tautan terkirim",
+            HERO_FORGOT.0,
+            HERO_FORGOT.1,
             &card,
         ),
         StatusCode::OK,
@@ -658,6 +772,8 @@ pub async fn show_reset(Params((subdomain, token)): Params<(String, String)>) ->
             logo_tok.as_deref(),
             "/reset-sandi-peserta",
             "Atur kata sandi",
+            HERO_RESET.0,
+            HERO_RESET.1,
             &card,
         ),
         StatusCode::OK,
@@ -673,11 +789,17 @@ pub async fn reset(
     if event.mode_akses_peserta != "dengan_akun" {
         return Err(laravel::abort(404));
     }
-    if phase == EventPhase::Archived {
-        return Ok(no_store_html("Event telah diarsipkan.".to_owned(), StatusCode::CONFLICT));
-    }
     let (_tpl, organizer_raw, _accent, _font, logo_tok, _poster_tok) =
         load_branding_and_tokens(&event).await?;
+    if phase == EventPhase::Archived {
+        return Ok(render_auth_conflict(
+            &event,
+            &organizer_raw,
+            logo_tok.as_deref(),
+            "/reset-sandi-peserta",
+            "Event telah selesai dan diarsipkan.",
+        ));
+    }
 
     match consume_token_and_set_password(
         event.id,
@@ -702,6 +824,8 @@ pub async fn reset(
                     logo_tok.as_deref(),
                     "/reset-sandi-peserta",
                     "Tautan tidak berlaku",
+                    HERO_RESET.0,
+                    HERO_RESET.1,
                     card,
                 ),
                 StatusCode::UNPROCESSABLE_ENTITY,
@@ -728,15 +852,21 @@ pub async fn reset(
                     logo_tok.as_deref(),
                     "/reset-sandi-peserta",
                     "Atur kata sandi",
+                    HERO_RESET.0,
+                    HERO_RESET.1,
                     &card,
                 ),
                 StatusCode::UNPROCESSABLE_ENTITY,
             ))
         }
         Err(ParticipantAuthError::NotFound) => Err(laravel::abort(404)),
-        Err(ParticipantAuthError::Conflict(msg)) => {
-            Ok(no_store_html(msg, StatusCode::CONFLICT))
-        }
+        Err(ParticipantAuthError::Conflict(msg)) => Ok(render_auth_conflict(
+            &event,
+            &organizer_raw,
+            logo_tok.as_deref(),
+            "/reset-sandi-peserta",
+            &msg,
+        )),
         Err(ParticipantAuthError::InvalidCredentials) => Err(laravel::abort(400)),
         Err(ParticipantAuthError::Database(msg)) => Err(laravel::Error::msg(msg)),
     }
