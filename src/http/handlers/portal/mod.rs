@@ -4,6 +4,7 @@ pub mod daftar;
 pub mod documents;
 pub mod home;
 pub mod participant_auth;
+pub mod peserta;
 pub mod proofs;
 pub mod registrations;
 pub mod reports;

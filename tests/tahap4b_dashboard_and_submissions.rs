@@ -8,7 +8,8 @@ use app::actions::submissions::{
     upsert_submission_for_participant, validate_external_url,
 };
 use app::models::{
-    Category, Event, EventDocument, MediaFile, Organization, Participant, Registration,
+    Announcement, Category, Event, EventDocument, MediaFile, Organization, Participant, Payment,
+    Registration, Submission,
 };
 use laravel::model::create;
 use laravel::storage;
@@ -317,4 +318,503 @@ async fn participant_documents_loader_returns_only_private_peserta_docs(
         Ok(())
     })
     .await
+}
+
+fn cookie_header_from(headers: &laravel::http::HeaderMap) -> String {
+    headers
+        .get_all("set-cookie")
+        .iter()
+        .filter_map(|v| v.to_str().ok())
+        .map(|s| s.split(';').next().unwrap_or(s).trim())
+        .filter(|s| !s.is_empty())
+        .collect::<Vec<_>>()
+        .join("; ")
+}
+
+fn build_multipart(fields: &[(&str, &str)], files: &[(&str, &str, &str, &[u8])]) -> (String, Vec<u8>) {
+    let boundary = "----RanavaultTestBoundary4B";
+    let mut body = Vec::new();
+    for (name, value) in fields {
+        body.extend_from_slice(format!("--{boundary}\r\n").as_bytes());
+        body.extend_from_slice(
+            format!("Content-Disposition: form-data; name=\"{name}\"\r\n\r\n{value}\r\n").as_bytes(),
+        );
+    }
+    for (field, filename, mime, bytes) in files {
+        body.extend_from_slice(format!("--{boundary}\r\n").as_bytes());
+        body.extend_from_slice(
+            format!(
+                "Content-Disposition: form-data; name=\"{field}\"; filename=\"{filename}\"\r\nContent-Type: {mime}\r\n\r\n"
+            )
+            .as_bytes(),
+        );
+        body.extend_from_slice(bytes);
+        body.extend_from_slice(b"\r\n");
+    }
+    body.extend_from_slice(format!("--{boundary}--\r\n").as_bytes());
+    (format!("multipart/form-data; boundary={boundary}"), body)
+}
+
+#[laravel::test]
+async fn peserta_dashboard_gates_wa_docs_announcements_and_submission_by_lunas(
+    app: Application,
+) -> laravel::Result<()> {
+    let (doc_id, reg_unpaid_id, reg_lunas_id, pay_id, priv_doc_path, qris_path) = app
+        .scope(async || {
+            let org = create!(Organization {
+                nama: "Org Dash 4B",
+                slug: "org-dash-4b",
+            })
+            .await?;
+            let qris_path = "media/qris-4b.png".to_owned();
+            storage::put(&qris_path, TINY_PNG).await?;
+            let mf_qris = create!(MediaFile {
+                organization_id: org.id,
+                path: qris_path.clone(),
+                original_name: "qris.png",
+                mime_type: "image/png",
+                size_bytes: TINY_PNG.len() as i64,
+                is_public: false,
+                public_token: "qris_tok_dash4b_1234567890",
+            })
+            .await?;
+            let now = laravel::now().timestamp();
+            let ev = create!(Event {
+                organization_id: org.id,
+                subdomain: "dash4b",
+                judul: "Dash 4B Fest",
+                status: "terbit",
+                mode_akses_peserta: "dengan_akun",
+                qris_media_id: Some(mf_qris.id),
+                tanggal_mulai: Some(wib_date(now - 24.hours())),
+                tanggal_selesai: Some(wib_date(now + (10 * 24).hours())),
+                original_end_date: Some(wib_date(now + (10 * 24).hours())),
+            })
+            .await?;
+            let cat_karya = create!(Category {
+                event_id: ev.id,
+                nama: "Web App",
+                slug: Some("web-app".to_owned()),
+                jenis: "individu",
+                harga: 50_000,
+                kuota: 10,
+                tenggat_karya: Some((laravel::now() + 24.hours()).timestamp()),
+                tautan_grup_wa: Some("https://chat.whatsapp.com/Dash4BGroup".to_owned()),
+            })
+            .await?;
+            let priv_doc_path = "docs/tm-4b.pdf".to_owned();
+            storage::put(&priv_doc_path, TINY_PDF).await?;
+            let mf_doc = create!(MediaFile {
+                organization_id: org.id,
+                path: priv_doc_path.clone(),
+                original_name: "tm.pdf",
+                mime_type: "application/pdf",
+                size_bytes: TINY_PDF.len() as i64,
+                is_public: false,
+                public_token: "doc_tok_dash4b_1234567890",
+            })
+            .await?;
+            let doc = create!(EventDocument {
+                event_id: ev.id,
+                media_file_id: mf_doc.id,
+                group_key: "tm",
+                judul: "Panduan TM Rahasia",
+                versi: 1,
+                akses: "peserta",
+            })
+            .await?;
+            create!(Announcement {
+                event_id: ev.id,
+                judul: "Pengumuman Rahasia Peserta",
+                isi: "Link zoom khusus peserta lunas",
+                akses: "peserta",
+                diterbitkan_pada: Some(laravel::now()),
+            })
+            .await?;
+
+            // Unpaid participant
+            let pw_hash = laravel::hash::make("Password123").await?;
+            let pt_unpaid = create!(Participant {
+                event_id: ev.id,
+                email: "belum@test.id",
+                nama: "Belum Lunas",
+                password_hash: Some(pw_hash.as_str().to_owned()),
+            })
+            .await?;
+            let r_unpaid = create!(Registration {
+                event_id: ev.id,
+                category_id: cat_karya.id,
+                participant_id: Some(pt_unpaid.id),
+                idempotency_key: "d4b-unpaid",
+                status_token: Some("tok_d4b_unpaid_1234567890123456789012".to_owned()),
+                nama: "Belum Lunas",
+                email: "belum@test.id",
+                status: "menunggu_bayar",
+                harga_saat_daftar: 50_000,
+                kedaluwarsa_pada: laravel::now() + 24.hours(),
+            })
+            .await?;
+
+            // Lunas participant
+            let pt_lunas = create!(Participant {
+                event_id: ev.id,
+                email: "sudah@test.id",
+                nama: "Sudah Lunas",
+                password_hash: Some(pw_hash.as_str().to_owned()),
+            })
+            .await?;
+            let r_lunas = create!(Registration {
+                event_id: ev.id,
+                category_id: cat_karya.id,
+                participant_id: Some(pt_lunas.id),
+                idempotency_key: "d4b-lunas",
+                status_token: Some("tok_d4b_lunas_12345678901234567890123".to_owned()),
+                nama: "Sudah Lunas",
+                email: "sudah@test.id",
+                status: "lunas",
+                harga_saat_daftar: 50_000,
+                kedaluwarsa_pada: laravel::now() + 24.hours(),
+            })
+            .await?;
+            let pay = create!(Payment {
+                registration_id: r_lunas.id,
+                berkas_bukti: "proofs/d4b-lunas.png",
+                mime_type: "image/png",
+                metode: "transfer_bank",
+                jumlah: 50_000,
+                status: "disetujui",
+            })
+            .await?;
+            storage::put("proofs/d4b-lunas.png", TINY_PNG).await?;
+
+            Ok::<_, laravel::Error>((doc.id, r_unpaid.id, r_lunas.id, pay.id, priv_doc_path, qris_path))
+        })
+        .await?;
+
+    // Login as unpaid participant.
+    let login_u = app
+        .post("/masuk")
+        .header("host", "dash4b.ranavault.test")
+        .form([("email", "belum@test.id"), ("password", "Password123")])
+        .await;
+    login_u.assert_status(303);
+    let cu = cookie_header_from(login_u.headers());
+
+    let dash_u = app
+        .get("/peserta")
+        .header("host", "dash4b.ranavault.test")
+        .header("cookie", &cu)
+        .await;
+    dash_u.assert_ok();
+    let hu = dash_u.text();
+    assert!(!hu.contains("chat.whatsapp.com/Dash4BGroup"));
+    assert!(!hu.contains("Tiket QR"));
+    assert!(!hu.contains("Unduh Tiket PNG"));
+
+    let doc_u_tab = app
+        .get("/peserta?tab=dokumen")
+        .header("host", "dash4b.ranavault.test")
+        .header("cookie", &cu)
+        .await;
+    assert!(!doc_u_tab.text().contains("Panduan TM Rahasia"));
+    assert!(!doc_u_tab.text().contains("Link zoom khusus peserta lunas"));
+
+    // Unpaid denied on private doc download & submission POST.
+    app.get(&format!("/peserta/dokumen/{doc_id}"))
+        .header("host", "dash4b.ranavault.test")
+        .header("cookie", &cu)
+        .await
+        .assert_status(403);
+    let (kct_u, kbody_u) = build_multipart(
+        &[
+            ("registration_id", &reg_unpaid_id.to_string()),
+            ("judul", "Coba Karya"),
+            ("tautan_eksternal", "https://github.com/a/b"),
+        ],
+        &[],
+    );
+    app.post("/peserta/karya")
+        .header("host", "dash4b.ranavault.test")
+        .header("cookie", &cu)
+        .header("content-type", &kct_u)
+        .body(kbody_u)
+        .await
+        .assert_status(403);
+
+    // Unpaid can upload payment proof and view QRIS.
+    let qris_res = app
+        .get(&format!("/peserta/pembayaran/qris?reg={reg_unpaid_id}"))
+        .header("host", "dash4b.ranavault.test")
+        .header("cookie", &cu)
+        .await;
+    qris_res.assert_ok();
+    assert_eq!(qris_res.header("x-content-type-options"), Some("nosniff"));
+    assert!(qris_res.header("cache-control").unwrap_or("").contains("private"));
+
+    // Login as lunas participant.
+    let login_l = app
+        .post("/masuk")
+        .header("host", "dash4b.ranavault.test")
+        .form([("email", "sudah@test.id"), ("password", "Password123")])
+        .await;
+    login_l.assert_status(303);
+    let cl = cookie_header_from(login_l.headers());
+
+    let dash_l = app
+        .get("/peserta")
+        .header("host", "dash4b.ranavault.test")
+        .header("cookie", &cl)
+        .await;
+    dash_l.assert_ok();
+    let hl = dash_l.text();
+    assert!(hl.contains("#090A0C"));
+    assert!(hl.contains("#DAC6F9"));
+    assert!(hl.contains("https://chat.whatsapp.com/Dash4BGroup"));
+    assert!(!hl.contains("Tiket QR"));
+    assert!(!hl.contains("Unduh Tiket PNG"));
+
+    let doc_l_tab = app
+        .get("/peserta?tab=dokumen")
+        .header("host", "dash4b.ranavault.test")
+        .header("cookie", &cl)
+        .await;
+    assert!(doc_l_tab.text().contains("Panduan TM Rahasia"));
+    assert!(doc_l_tab.text().contains("Link zoom khusus peserta lunas"));
+
+    let dl_doc = app
+        .get(&format!("/peserta/dokumen/{doc_id}"))
+        .header("host", "dash4b.ranavault.test")
+        .header("cookie", &cl)
+        .await;
+    dl_doc.assert_ok();
+    assert_eq!(dl_doc.header("x-content-type-options"), Some("nosniff"));
+    assert!(dl_doc.header("cache-control").unwrap_or("").contains("no-store"));
+    assert!(dl_doc.header("content-disposition").unwrap_or("").starts_with("attachment;"));
+
+    // Lunas submits karya with PDF.
+    let (kct_l, kbody_l) = build_multipart(
+        &[
+            ("registration_id", &reg_lunas_id.to_string()),
+            ("judul", "Aplikasi Ranavault"),
+            ("tautan_eksternal", "https://github.com/tim/ranavault"),
+        ],
+        &[("berkas", "karya.pdf", "application/pdf", TINY_PDF)],
+    );
+    let sub_res = app
+        .post("/peserta/karya")
+        .header("host", "dash4b.ranavault.test")
+        .header("cookie", &cl)
+        .header("content-type", &kct_l)
+        .body(kbody_l)
+        .await;
+    sub_res.assert_status(303);
+
+    let sub_id = app
+        .scope(async || {
+            let s = Submission::first_where(Submission::registration_id.eq(reg_lunas_id))
+                .await?
+                .expect("submission saved");
+            Ok::<_, laravel::Error>(s.id)
+        })
+        .await?;
+
+    // Owner downloads own karya file.
+    let dl_karya = app
+        .get(&format!("/peserta/karya/{sub_id}/berkas"))
+        .header("host", "dash4b.ranavault.test")
+        .header("cookie", &cl)
+        .await;
+    dl_karya.assert_ok();
+    assert_eq!(dl_karya.header("x-content-type-options"), Some("nosniff"));
+    assert!(dl_karya.header("cache-control").unwrap_or("").contains("no-store"));
+    assert!(dl_karya.header("content-disposition").unwrap_or("").starts_with("attachment;"));
+
+    // Cross-participant IDOR blocked (404).
+    app.get(&format!("/peserta/karya/{sub_id}/berkas"))
+        .header("host", "dash4b.ranavault.test")
+        .header("cookie", &cu)
+        .await
+        .assert_status(404);
+    app.get(&format!("/peserta/pembayaran/{pay_id}/bukti"))
+        .header("host", "dash4b.ranavault.test")
+        .header("cookie", &cu)
+        .await
+        .assert_status(404);
+
+    // Unpaid proof upload via /peserta/pembayaran/unggah-bukti succeeds.
+    let (pct, pbody) = build_multipart(
+        &[
+            ("registration_id", &reg_unpaid_id.to_string()),
+            ("metode", "transfer_bank"),
+        ],
+        &[("bukti_transfer", "bukti.png", "image/png", TINY_PNG)],
+    );
+    let up_res = app
+        .post("/peserta/pembayaran/unggah-bukti")
+        .header("host", "dash4b.ranavault.test")
+        .header("cookie", &cu)
+        .header("content-type", &pct)
+        .body(pbody)
+        .await;
+    up_res.assert_status(303);
+
+    app.scope(async || {
+        assert_eq!(
+            Registration::find_or_fail(reg_unpaid_id).await?.status,
+            "menunggu_verifikasi"
+        );
+        if let Some(s) = Submission::find(sub_id).await? {
+            if let Some(p) = s.berkas_path {
+                let _ = storage::delete(&p).await;
+            }
+        }
+        let _ = storage::delete(&priv_doc_path).await;
+        let _ = storage::delete(&qris_path).await;
+        let _ = storage::delete("proofs/d4b-lunas.png").await;
+        Ok::<_, laravel::Error>(())
+    })
+    .await?;
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn peserta_karya_hidden_and_returns_409_when_tenggat_karya_is_null_or_past(
+    app: Application,
+) -> laravel::Result<()> {
+    let (r_null_id, r_past_id) = app
+        .scope(async || {
+            let org = create!(Organization {
+                nama: "Org Tgk 4B",
+                slug: "org-tgk-4b",
+            })
+            .await?;
+            let now = laravel::now().timestamp();
+            let ev = create!(Event {
+                organization_id: org.id,
+                subdomain: "tgk4b",
+                judul: "Tgk 4B Fest",
+                status: "terbit",
+                mode_akses_peserta: "dengan_akun",
+                tanggal_mulai: Some(wib_date(now - 24.hours())),
+                tanggal_selesai: Some(wib_date(now + (10 * 24).hours())),
+                original_end_date: Some(wib_date(now + (10 * 24).hours())),
+            })
+            .await?;
+            let cat_null = create!(Category {
+                event_id: ev.id,
+                nama: "Tiket Seminar",
+                slug: Some("tiket-seminar".to_owned()),
+                jenis: "individu",
+                harga: 0,
+                kuota: 10,
+                tenggat_karya: None,
+            })
+            .await?;
+            let cat_past = create!(Category {
+                event_id: ev.id,
+                nama: "Lomba Tutup",
+                slug: Some("lomba-tutup".to_owned()),
+                jenis: "individu",
+                harga: 0,
+                kuota: 10,
+                tenggat_karya: Some((laravel::now() - 2.hours()).timestamp()),
+            })
+            .await?;
+            let pw_hash = laravel::hash::make("Password123").await?;
+            let pt = create!(Participant {
+                event_id: ev.id,
+                email: "tgk@test.id",
+                nama: "Tgk",
+                password_hash: Some(pw_hash.as_str().to_owned()),
+            })
+            .await?;
+            let r_null = create!(Registration {
+                event_id: ev.id,
+                category_id: cat_null.id,
+                participant_id: Some(pt.id),
+                idempotency_key: "tgk-null",
+                nama: "Tgk",
+                email: "tgk@test.id",
+                status: "lunas",
+                harga_saat_daftar: 0,
+                kedaluwarsa_pada: laravel::now() + 24.hours(),
+            })
+            .await?;
+            let r_past = create!(Registration {
+                event_id: ev.id,
+                category_id: cat_past.id,
+                participant_id: Some(pt.id),
+                idempotency_key: "tgk-past",
+                nama: "Tgk",
+                email: "tgk@test.id",
+                status: "lunas",
+                harga_saat_daftar: 0,
+                kedaluwarsa_pada: laravel::now() + 24.hours(),
+            })
+            .await?;
+            Ok::<_, laravel::Error>((r_null.id, r_past.id))
+        })
+        .await?;
+
+    let login = app
+        .post("/masuk")
+        .header("host", "tgk4b.ranavault.test")
+        .form([("email", "tgk@test.id"), ("password", "Password123")])
+        .await;
+    login.assert_status(303);
+    let ck = cookie_header_from(login.headers());
+
+    // NULL tenggat_karya hides form and returns 409.
+    let null_html = app
+        .get(&format!("/peserta?reg={r_null_id}"))
+        .header("host", "tgk4b.ranavault.test")
+        .header("cookie", &ck)
+        .await
+        .text();
+    assert!(!null_html.contains("action=\"/peserta/karya\""));
+
+    let (ct1, b1) = build_multipart(
+        &[
+            ("registration_id", &r_null_id.to_string()),
+            ("judul", "Karya Null"),
+            ("tautan_eksternal", "https://github.com/a/b"),
+        ],
+        &[],
+    );
+    app.post("/peserta/karya")
+        .header("host", "tgk4b.ranavault.test")
+        .header("cookie", &ck)
+        .header("content-type", &ct1)
+        .body(b1)
+        .await
+        .assert_status(409);
+
+    // Past tenggat_karya shows Terkunci without form and returns 409.
+    let past_html = app
+        .get(&format!("/peserta?reg={r_past_id}"))
+        .header("host", "tgk4b.ranavault.test")
+        .header("cookie", &ck)
+        .await
+        .text();
+    assert!(past_html.contains("Terkunci"));
+    assert!(!past_html.contains("action=\"/peserta/karya\""));
+
+    let (ct2, b2) = build_multipart(
+        &[
+            ("registration_id", &r_past_id.to_string()),
+            ("judul", "Karya Telat"),
+            ("tautan_eksternal", "https://github.com/a/b"),
+        ],
+        &[],
+    );
+    app.post("/peserta/karya")
+        .header("host", "tgk4b.ranavault.test")
+        .header("cookie", &ck)
+        .header("content-type", &ct2)
+        .body(b2)
+        .await
+        .assert_status(409);
+
+    Ok(())
 }

@@ -285,6 +285,35 @@ pub fn routes(route: &mut Router, app_domain: &str, portal_base_domain: &str) {
             )
             .middleware(Throttle::per_minute(10).bucket("participant-reset-submit"));
         route.post("/keluar-peserta", portal::participant_auth::logout);
+        route.get("/peserta", portal::peserta::show);
+        route
+            .post("/peserta/karya", portal::peserta::submit_karya)
+            .middleware((
+                Throttle::per_minute(15).bucket("participant-submission"),
+                LimitBody::megabytes(12),
+            ));
+        route.get(
+            "/peserta/karya/{submission_id}/berkas",
+            portal::peserta::download_karya,
+        );
+        route
+            .post(
+                "/peserta/pembayaran/unggah-bukti",
+                portal::peserta::upload_proof,
+            )
+            .middleware((
+                Throttle::per_minute(10).bucket("participant-proof"),
+                LimitBody::megabytes(6),
+            ));
+        route.get("/peserta/pembayaran/qris", portal::peserta::qris);
+        route.get(
+            "/peserta/pembayaran/{payment_id}/bukti",
+            portal::peserta::download_proof,
+        );
+        route.get(
+            "/peserta/dokumen/{doc_id}",
+            portal::peserta::download_document,
+        );
         route.get("/kategori/{slug}", portal::categories::show);
         route.get("/kategori/{slug}/daftar", portal::daftar::show);
         route
